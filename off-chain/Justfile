@@ -56,5 +56,15 @@ create token lovelace: _install
 redeem txhash: _install
     npx tsx src/cli.ts redeem {{txhash}}
 
+# Latte tab: show this wallet's tab address and the two accounts' balances.
+tab-info: _install
+    npx tsx src/tab-cli.ts info
+
+# Latte tab: open -> draw -> close on a real chain (about 6 minutes), and save
+# the script address and tx hashes to ../deployments/<network>.json. Needs
+# MNEMONIC (+ DEMETER_API_KEY off-devnet) in .env.local; account 0 needs ~25 test ADA.
+tab-prove: _install
+    npx tsx src/tab-cli.ts prove
+
 clean:
     @rm -rf node_modules dist
