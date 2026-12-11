@@ -1,0 +1,29 @@
+{
+  "validator": "tab.tab.spend",
+  "scriptHash": "e7b1b4e24bacd388d60b4ee88a7f9b5ae7a16f9436a8e47b83c06d0a",
+  "scriptAddress": "addr_test1wrnmrd8zfwkd8zxkpd8w3znlnddw0gt0jsm23erms0qx6zs9fpcvn",
+  "parameters": {
+    "operator": {
+      "kind": "key",
+      "hash": "c7a98c1ce076740171fb57c14db83664654d756e70fce84395e065f5"
+    },
+    "payoutAddress": "addr_test1qrr6nrquupm8gqt3ldtuzndcxejx2nt4dec0e6zrjhsxtagk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs8ps0m5"
+  },
+  "deployedAt": "2026-12-11T22:30:44.809Z",
+  "open": {
+    "tx": "b4a23e7686cb6637106d92080198d923226d70ffa354dc062bf2ce840633d299",
+    "totalLovelace": "10000000",
+    "startTime": 1797028521000
+  },
+  "draw": {
+    "tx": "c5c0f2d77096fc26e68af8831485925738abeaf5605a6cd22e16b1271b7a99f7",
+    "drawnLovelace": "616666"
+  },
+  "close": {
+    "tx": "c0549e9c154c4d4312bcbe0a496995bff2effaa1ed4a5c4a1870b94bbe649dff",
+    "latteEarnedLovelace": "722222",
+    "lattePaidLovelace": "1500000",
+    "refundedLovelace": "7883334",
+    "note": "Latte had earned 0.722222 ADA; its payout output is raised to the 1.5 ADA min-UTxO floor, so the subscriber got 7.883334 ADA back."
+  }
+}
