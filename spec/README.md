@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`tab.md`](tab.md): Latte's subscription tab. Linear vesting from the
+  contracts library, plus an early close that refunds the unused part.
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
   generated project. Replace it with your own protocol's spec.
