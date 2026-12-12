@@ -10,8 +10,9 @@ unused part back.
 
 Team **IbnAdaLabs**: [ibnweb3](https://github.com/ibnweb3) (solo builder).
 
-> Status (Dec 11): the tab contract is built, tested and deployed on preprod.
-> The runner, receipts, website and agent tools are in progress.
+> Status (Dec 12): the tab contract is built, tested and deployed on preprod.
+> The [runner](runner/README.md) runs a repo's `just test` in a sealed
+> container with no internet. Receipts, website and agent tools are in progress.
 
 ## Deployed on preprod
 
