@@ -1,0 +1,23 @@
+# Runner component: the sealed test-runner image and the run service.
+# Part of Latte (ibnada-labs). Needs Docker for build-image and serve.
+
+image := "latte-runner:dev"
+
+# Nothing to compile; the image is built separately (it downloads ~1 GB).
+build:
+    @echo "Runner: no build step. Build the image with: just -f runner/Justfile build-image"
+
+# Unit tests for the run service (no Docker needed).
+test:
+    @node --test service/server.test.mjs
+
+# Build the runner image: Aiken, just, Node, Yaci DevKit, warmed caches.
+build-image:
+    docker build -t {{image}} image
+
+# Start the run service on http://localhost:8787.
+serve:
+    LATTE_RUNNER_IMAGE={{image}} node service/server.mjs
+
+clean:
+    @rm -rf data
