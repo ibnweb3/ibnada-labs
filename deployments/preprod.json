@@ -25,5 +25,77 @@
     "lattePaidLovelace": "1500000",
     "refundedLovelace": "7883334",
     "note": "Latte had earned 0.722222 ADA; its payout output is raised to the 1.5 ADA min-UTxO floor, so the subscriber got 7.883334 ADA back."
+  },
+  "liquidVault": {
+    "deployedAt": "2026-12-12T03:39:27.625Z",
+    "validator": "liquid_vault.liquid_vault.spend",
+    "settings": {
+      "policyId": "691d8819629b2a002f877a9f7941a9584ca67b439f9732726d5c42d5",
+      "tokenName": "73657474696e6773",
+      "address": "addr_test1wp53mzqev2dj5qp0saaf772p49vyefnmgw0ewvnjd4wy94gs2neey",
+      "deployment": {
+        "seedUtxo": {
+          "txHash": "962523a9fc35d515a737843259882ee466be892aeec83b47413496ac4aa1237c",
+          "outputIndex": 1
+        },
+        "authKeyHash": "c7a98c1ce076740171fb57c14db83664654d756e70fce84395e065f5",
+        "applyDelay": 0
+      },
+      "tx": "3922cfc36b5989cea97632ac8a791de5ebb734d23f23887e7cc06abbc4d7dc62"
+    },
+    "smartWalletTreasury": {
+      "policyId": "ef2fc53a463998885ad49fbf7db221e4beb884df158b98cc7fb115f1",
+      "address": "addr_test1wrhjl3f6gcue3zz66j0m7ldjy8jtawyymu2chxxv07c3tug2elarw",
+      "nftUnit": "ef2fc53a463998885ad49fbf7db221e4beb884df158b98cc7fb115f14c415454455f5452454153555259",
+      "settingsRef": {
+        "policyId": "f8557a97f1ef2370719e9ffab4556b81f275a9b25d9df751dc678e6d",
+        "tokenName": "73657474696e6773",
+        "address": "addr_test1wru9275h78hjxur3n60l4dz4dwqlyadfkfwema63m3ncumg9axp7q"
+      },
+      "mintTx": "e1d74f8f1f2a8e2e884ec85ed2f10df163ac7a3c682814982768a1db8c419257",
+      "depositTx": "71919ece9ed4816ccf4246970878e0703cab3196b0697336d67a4122f6e71162",
+      "spendTx": "bb0336fb7bc8ad0a5b15886bb83c4eaf8ec84976c523ae599e8230e10682a1ec"
+    },
+    "adaVault": {
+      "policyId": "fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1",
+      "scriptAddress": "addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz",
+      "vaultNftUnit": "fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d15641554c54",
+      "shareUnit": "fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d15348415245",
+      "seedUtxo": {
+        "txHash": "bb0336fb7bc8ad0a5b15886bb83c4eaf8ec84976c523ae599e8230e10682a1ec",
+        "outputIndex": 2
+      },
+      "transactions": {
+        "initTx": "b12edd5b793ba13a2f75e44c3c70f4072692e68bfaebd78ee5547a7113bd9e06",
+        "depositTx": "6659e07a82746e191aef53f2b5beeaf660450959f5fa4271e1962ead815f9314",
+        "transferTx": "6a577f4b7927cac91dc207846af7e6412a982b298fbc55ddca71922df1811797",
+        "harvestTx": "8be9df011dc49b8b32c02955fc7d1e716d8b2ea1b558480a01f4b8d1fd94fc65",
+        "redeemTx": "5c1320652d90f62011f9c73583cefd70794b58e9b8fd4855b173bb7146c2748f",
+        "claimFeesTx": "ace2e9844dbaa2caf7d85fd6de5a7b83738ba35b745f1b63796668522058d2db"
+      },
+      "sharePriceAfterHarvestScaled": "1224999"
+    },
+    "lpVault": {
+      "policyId": "ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b141719",
+      "scriptAddress": "addr_test1zrwudw2fxtk564vrwtc0agjvxluewyf6nmnleazwdv2pwxgk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qsfk73qe",
+      "vaultNftUnit": "ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b1417195641554c54",
+      "shareUnit": "ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b1417195348415245",
+      "underlyingPolicy": "76dbc9bd90a3f4f40429eb3a08fc9a03392e7afb943b78ebddfaf6a0",
+      "underlyingAsset": "4d494e5f4144415f555344435f4c50",
+      "underlyingName": "MIN_ADA_USDC_LP",
+      "seedUtxo": {
+        "txHash": "1eb859c2f0997c7d8143a466a13cb08c8cab54f68d6adad877cc6d09f9fdbfdc",
+        "outputIndex": 2
+      },
+      "transactions": {
+        "mintLpTx": "1eb859c2f0997c7d8143a466a13cb08c8cab54f68d6adad877cc6d09f9fdbfdc",
+        "initTx": "a0461f4263bfcfffec0c360a2ac5a9f478bd295384d78c7399e41812bb4d3bd8",
+        "depositTx": "2660692f3c3e3a5238673c84ac17f886cc7d08d1dc897b69960837a33a5fd441",
+        "harvestTx": "d6c74c0f11d0c2879c4a2e5323663a8a09a5e66360f4512abd768aa0e1c03ff4",
+        "redeemTx": "a59cbcf87defa63907c9050db1a94cf845e254faa72103bffb88c80605589630",
+        "claimFeesTx": "6b9951e1369efc1f45625cd6d3608fd165aadb686fd49a82444dfb361bac01b4"
+      },
+      "sharePriceAfterHarvestScaled": "1089910"
+    }
   }
 }

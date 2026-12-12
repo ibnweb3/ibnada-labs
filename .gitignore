@@ -34,3 +34,7 @@ Thumbs.db
 
 # Optional local seed for the runner image (large; see runner/image/warm.sh)
 /runner/image/seed/*.tar
+
+# Codex pass report & local frontend env
+/.codex-pass.md
+frontend/.env

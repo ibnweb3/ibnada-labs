@@ -66,5 +66,14 @@ tab-info: _install
 tab-prove: _install
     npx tsx src/tab-cli.ts prove
 
+# Latte Liquid Vault: show wallet balances and deployed vault status.
+vault-info: _install
+    npx tsx src/vault-cli.ts info
+
+# Latte Liquid Vault: deploy Settings + Smart Wallet treasury + ADA vault and
+# run InitVault -> Deposit -> Transfer -> Harvest -> Redeem -> ClaimFees.
+vault-prove: _install
+    npx tsx src/vault-cli.ts prove
+
 clean:
     @rm -rf node_modules dist

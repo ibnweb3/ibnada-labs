@@ -10,3 +10,6 @@
 export * from "./contract.js";
 export * from "./settings.js";
 export * from "./tab.js";
+export * from "./treasury-wallet.js";
+export * from "./vault-settings.js";
+export * from "./vault.js";
