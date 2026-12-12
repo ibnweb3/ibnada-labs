@@ -28,3 +28,9 @@ Thumbs.db
 /blueprint/plutus.json
 /on-chain/plutus.json
 *.yaci-devnet.log
+
+# Runner run records and logs
+/runner/data/
+
+# Optional local seed for the runner image (large; see runner/image/warm.sh)
+/runner/image/seed/*.tar
