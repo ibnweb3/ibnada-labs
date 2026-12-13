@@ -104,9 +104,12 @@ Designed with adversarial audit defense first (`30` unit + attack + composabilit
 | Dimension | SundaeSwap V4 | Latte |
 |---|---|---|
 | **Scope** | DEX-native modular pools + curated managed vaults tied to Sundae's router & scooper flow | **DEX-agnostic, open ERC-4626–style vault layer** usable for any Cardano native asset |
+| **Execution & Composability** | Two-step routing & optional scooper/batcher order execution | **Direct permissionless eUTxO** — any aggregator, lending market, or `Smart wallet` can spend the vault, mint/burn shares, and run another validator in **one atomic tx** (proven live in [`6cd11114…cbb1`](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1)) |
 | **Underlying Support** | Sundae V4 pool reserves & liquidity modules | ADA (`lADA`), Minswap / Splash / WingRiders LP tokens, **and Sundae V4 LP tokens** |
 | **Governance & Treasury** | Protocol-specific configuration | Built natively on IOG **`ContractsLibrary`** (`Settings` reference UTxO + `Smart wallet` `SpendingLimit` & `FeeCap` treasury) |
 | **Role in Stack** | Competes for DEX-managed yield curation | Neutral vault wrapper that lending markets, treasuries, and wallets integrate once—or wrap on top of Sundae V4 pools |
+
+*Why direct eUTxO matters (and how we handle concurrency):* Mandatory off-chain batcher/scooper queues prevent single-transaction DeFi chaining. Because `liquid_vault` keeps inputs, outputs, and foreign mints open, aggregators get true 1-tx atomic execution at the base layer—while Cardano mempool tx-chaining and optional off-chain batching can sit on top for high-throughput retail traffic without locking out integrators.
 
 ---
 
