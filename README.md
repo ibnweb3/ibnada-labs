@@ -8,17 +8,25 @@ Team **IbnAdaLabs**: [@IbnWeb3](https://github.com/ibnweb3) (solo builder) · Ca
 
 ---
 
-## Why Latte Exists
+## The Problem
 
-Cardano DeFi still lacks a **unified, composable vault standard** equivalent to Ethereum's **ERC-4626**. The AlphaGrowth Cardano DeFi audit shared by the hackathon organizers (data cut 13 Aug 2026) lists a unified vault standard among its 8 core gaps, and found no ERC-4626 equivalent among the 274 Cardano projects it inventoried.
+Every Cardano yield farm and DEX writes its own vault contract, each with its own datum, share math and payout rules. Wallets and lending markets need a custom adapter for every pool, and yield can't be chained cleanly in one transaction. Even modular stacks like SundaeSwap V4 tie vaults to one DEX's pools and routing. The AlphaGrowth Cardano DeFi audit shared by the hackathon organizers (data cut 13 Aug 2026) lists a unified vault standard among its 8 core gaps, and found no ERC-4626 equivalent among the 274 Cardano projects it inventoried.
 
-- **For depositors:** Staking ADA or farming DEX LP positions leaves users either managing manual harvests or locked inside non-standard scripts whose positions cannot easily move or compose across DeFi.
-- **For protocols:** Every DEX and yield product rolls bespoke custody and accounting contracts, fragmenting liquidity and forcing aggregators or lending markets to write custom adapters for each pool.
+Ethereum had the same problem until ERC-4626 (2022): one standard tokenized-vault interface. Integrate it once, and any lending market, router or wallet can use any compliant vault.
 
-**Latte solves this with one parameterized Aiken validator ([`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)):**
-1. **Deposit** ADA or any Cardano native token (such as DEX LP tokens; tested on Preprod with a demo LP token) and mint liquid, freely transferable **`SHARE` tokens** (`lADA` / `lLP`).
-2. **Earn through harvests:** The Strategist harvests yield into `accounted_assets`, raising every share token's exchange rate automatically. An ADA vault address can carry a stake credential, and the validator keeps it unchanged on every spend, so vault ADA can be delegated. On the current preprod deployment that stake key is not registered or delegated yet, so the yield shown below comes from Strategist harvests, not staking rewards.
-3. **Redeem anytime:** Burn `SHARE` tokens to withdraw principal plus compounded yield—even when protocol deposits/harvests are paused.
+## What Latte Does
+
+Latte brings an ERC-4626-style liquid vault to Cardano: one reusable Aiken validator ([`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)), built on IOG's `ContractsLibrary`.
+
+- **Deposit** ADA or any native token (such as a DEX LP token) and get liquid shares back (`lADA`, `lLP`). On Preprod the LP vault is tested with one demo LP token.
+- **Hold or move** your shares. They are normal native tokens you can send, trade or post as collateral.
+- **Earn:** each harvest adds net yield to the vault, so every share is worth more. On Preprod, a test harvest moved `lADA` from 1.000 to 1.225 ADA per share.
+- **Withdraw any time,** even when new deposits are paused.
+- **Compose:** no batcher in the way. Other contracts can swap, mint and deposit alongside Latte in one transaction, [proven on Preprod](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1).
+
+*On staking:* the ADA vault address carries a stake credential and the validator keeps it unchanged on every spend, so vault ADA can be delegated. On the current Preprod deployment that stake key is not registered or delegated yet, so the yield shown comes from Strategist harvests, not staking rewards.
+
+**Try it:** https://latte-preprod.pages.dev (Cardano Preprod).
 
 ---
 
