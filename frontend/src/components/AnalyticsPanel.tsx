@@ -53,6 +53,7 @@ export function AnalyticsPanel({
   const [alertKind, setAlertKind] = useState<VaultAlertRule["kind"]>("share_price_gte");
   const [alertTargetInput, setAlertTargetInput] = useState("1.250000");
   const [alertFormError, setAlertFormError] = useState<string | null>(null);
+  const [alertSavedMsg, setAlertSavedMsg] = useState<string | null>(null);
 
   const entryInputId = useId();
   const alertVaultSelectId = useId();
@@ -109,6 +110,7 @@ export function AnalyticsPanel({
   const handleCreateAlert = (e: React.FormEvent) => {
     e.preventDefault();
     setAlertFormError(null);
+    setAlertSavedMsg(null);
     if (alertKind === "share_price_gte") {
       const scaled = parseUnits(alertTargetInput, 6);
       if (!scaled || scaled <= 0n) {
@@ -121,12 +123,16 @@ export function AnalyticsPanel({
         targetScaled: scaled.toString(),
         enabled: true,
       });
+      setAlertSavedMsg("✓ Alert rule saved");
+      setTimeout(() => setAlertSavedMsg(null), 1800);
     } else {
       onAddAlertRule({
         vaultId: alertVaultId,
         kind: "new_harvest",
         enabled: true,
       });
+      setAlertSavedMsg("✓ Alert rule saved");
+      setTimeout(() => setAlertSavedMsg(null), 1800);
     }
   };
 
@@ -385,15 +391,17 @@ export function AnalyticsPanel({
                       ? "Not supported in this browser"
                       : "Permission not requested"}
               </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => void onToggleBrowserAlerts()}
-              >
-                {browserAlertsEnabled && notifStatus === "granted"
-                  ? "Disable Alerts"
-                  : "Enable Browser Alerts"}
-              </button>
+              {(notifStatus === "default" || notifStatus === "granted") && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void onToggleBrowserAlerts()}
+                >
+                  {browserAlertsEnabled && notifStatus === "granted"
+                    ? "Disable Alerts"
+                    : "Enable Browser Alerts"}
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleCreateAlert}>
@@ -401,6 +409,11 @@ export function AnalyticsPanel({
               {alertFormError && (
                 <div className="banner banner-error" role="alert">
                   {alertFormError}
+                </div>
+              )}
+              {alertSavedMsg && (
+                <div className="banner banner-success" role="status">
+                  {alertSavedMsg}
                 </div>
               )}
 

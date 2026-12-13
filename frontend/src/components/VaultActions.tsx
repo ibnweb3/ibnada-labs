@@ -1,5 +1,10 @@
 import { useId, useMemo, useState } from "react";
-import { type BrowserWallet, TxBuilder, type TxWallet } from "@meshsdk/core";
+import {
+  type BrowserWallet,
+  deserializeAddress,
+  TxBuilder,
+  type TxWallet,
+} from "@meshsdk/core";
 import {
   ceilBps,
   claimFeesParts,
@@ -80,15 +85,15 @@ export function VaultActions({
     [amountInput, d.shareDecimals],
   );
 
-  const script = useMemo(
-    () =>
-      liquidVaultScript({
-        seedUtxo: d.seedUtxo,
-        settings: PREPROD_DEPLOYMENT.settings,
-        networkId: 0,
-      }),
-    [d.seedUtxo],
-  );
+  const script = useMemo(() => {
+    const { stakeCredentialHash } = deserializeAddress(d.scriptAddress);
+    return liquidVaultScript({
+      seedUtxo: d.seedUtxo,
+      settings: PREPROD_DEPLOYMENT.settings,
+      stakeCredentialHash: stakeCredentialHash || undefined,
+      networkId: 0,
+    });
+  }, [d.seedUtxo, d.scriptAddress]);
 
   const isStrategist =
     walletPkh !== null &&
@@ -289,9 +294,9 @@ export function VaultActions({
             }}
           >
             {t === "deposit" && "Deposit"}
-            {t === "transfer" && "Transfer"}
-            {t === "harvest" && "Harvest"}
-            {t === "redeem" && "Redeem"}
+            {t === "transfer" && "Send Shares"}
+            {t === "harvest" && "Compound Yield"}
+            {t === "redeem" && "Withdraw"}
           </button>
         ))}
       </div>

@@ -17,6 +17,7 @@ import {
 import {
   ceilBps,
   claimFeesParts,
+  composeMultiVaultDepositParts,
   DEFAULT_VAULT_MIN_ADA,
   depositVaultParts,
   harvestVaultParts,
@@ -396,5 +397,78 @@ describe.runIf(bundled)("liquidVaultScript and transaction parts", () => {
         treasuryAddress: TREASURY_ADDRESS,
       }),
     ).toThrow(/No accrued fees/);
+  });
+
+  it("composes multi-vault deposits sharing one Settings ref input and combined recipient output", () => {
+    const adaScript = liquidVaultScript({
+      seedUtxo: SEED_UTXO,
+      settings: settingsRef,
+      networkId: 0,
+    });
+    const lpScript = liquidVaultScript({
+      seedUtxo: { txHash: "bb".repeat(32), outputIndex: 1 },
+      settings: settingsRef,
+      networkId: 0,
+    });
+    const adaDatum: VaultDatum = {
+      underlyingPolicy: "",
+      underlyingAsset: "",
+      accountedAssets: 0n,
+      totalShares: 0n,
+      accruedFees: 0n,
+      strategist: STRATEGIST_KEY,
+      totalYieldHarvested: 0n,
+      totalFeesPaid: 0n,
+    };
+    const lpPolicy = "22".repeat(28);
+    const lpAsset = stringToHex("MIN_ADA_USDC_LP");
+    const lpDatum: VaultDatum = {
+      ...adaDatum,
+      underlyingPolicy: lpPolicy,
+      underlyingAsset: lpAsset,
+    };
+    const adaUtxo = makeVaultUtxo(adaScript.address, adaScript.vaultNftUnit, adaDatum, DEFAULT_VAULT_MIN_ADA);
+    const lpUtxo = makeVaultUtxo(lpScript.address, lpScript.vaultNftUnit, lpDatum, DEFAULT_VAULT_MIN_ADA);
+    const foreignPolicy = "cc".repeat(28);
+    const foreignAssetHex = stringToHex("LATTE_ZAP_RECEIPT");
+    const foreignUnit = `${foreignPolicy}${foreignAssetHex}`;
+
+    const composed = composeMultiVaultDepositParts({
+      vaults: [
+        { script: adaScript, vaultUtxo: adaUtxo, datum: adaDatum, amount: 2_000_000n, label: "ada" },
+        { script: lpScript, vaultUtxo: lpUtxo, datum: lpDatum, amount: 50n, label: "lp" },
+      ],
+      settingsUtxo: SOME_SETTINGS_UTXO,
+      shareRecipient: {
+        address: TREASURY_ADDRESS,
+        minLovelace: 2_500_000n,
+        extraAssets: { [foreignUnit]: 1n },
+      },
+    });
+
+    // 2 * (spend + mint + continuing output) + 1 shared settings ref + 1 recipient output = 8 parts.
+    expect(composed.parts).toHaveLength(8);
+    expect(composed.sharesOutByLabel.ada).toBe(2_000_000_000n);
+    expect(composed.sharesOutByLabel.lp).toBe(50_000n);
+    expect(composed.parts.filter((p) => p.kind === "referenceInput")).toHaveLength(1);
+    const recipientPart = composed.parts.find(
+      (p) => p.kind === "output" && p.label === "composedRecipient",
+    ) as
+      | {
+          kind: "output";
+          output: {
+            amount: { coin: string; multiasset?: Record<string, Record<string, string>> };
+          };
+        }
+      | undefined;
+    expect(recipientPart).toBeDefined();
+    expect(recipientPart?.output.amount.coin).toBe("2500000");
+    expect(recipientPart?.output.amount.multiasset?.[adaScript.policyId]?.["5348415245"]).toBe(
+      "2000000000",
+    );
+    expect(recipientPart?.output.amount.multiasset?.[lpScript.policyId]?.["5348415245"]).toBe(
+      "50000",
+    );
+    expect(recipientPart?.output.amount.multiasset?.[foreignPolicy]?.[foreignAssetHex]).toBe("1");
   });
 });

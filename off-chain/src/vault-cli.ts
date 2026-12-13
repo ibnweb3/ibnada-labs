@@ -42,6 +42,7 @@ import {
 } from "./vault-settings.js";
 import {
   claimFeesParts,
+  composeMultiVaultDepositParts,
   DEFAULT_VAULT_MIN_ADA,
   depositVaultParts,
   harvestVaultParts,
@@ -721,6 +722,163 @@ async function prove(): Promise<void> {
   console.log(`  Saved to ${deploymentPath(network)}.`);
 }
 
+type SavedLiquidVaultDeployment = {
+  liquidVault?: {
+    settings: {
+      policyId: string;
+      tokenName: string;
+      address: string;
+    };
+    adaVault: {
+      policyId: string;
+      scriptAddress: string;
+      vaultNftUnit: string;
+      shareUnit: string;
+      seedUtxo: { txHash: string; outputIndex: number };
+    };
+    lpVault: {
+      policyId: string;
+      scriptAddress: string;
+      vaultNftUnit: string;
+      shareUnit: string;
+      seedUtxo: { txHash: string; outputIndex: number };
+    };
+  };
+};
+
+async function compose(): Promise<void> {
+  const a = await connect();
+  const network = a.env.provider.kind === "yaci" ? "devnet" : a.env.network;
+  const path = deploymentPath(network);
+  if (!existsSync(path)) {
+    throw new Error(`No deployment file at ${path}. Run \`vault-prove\` first.`);
+  }
+  const saved = JSON.parse(readFileSync(path, "utf-8")) as SavedLiquidVaultDeployment;
+  const lv = saved.liquidVault;
+  if (!lv) {
+    throw new Error(`No \`liquidVault\` deployment found in ${path}.`);
+  }
+
+  const builder = new TxBuilder({ network: a.network, provider: a.provider });
+  const operatorCred = keyCredential(a.operatorAddress);
+  const { stakeCredentialHash } = deserializeAddress(a.operatorAddress);
+
+  const adaVaultScript = liquidVaultScript({
+    seedUtxo: lv.adaVault.seedUtxo,
+    settings: lv.settings,
+    stakeCredentialHash: stakeCredentialHash || undefined,
+    networkId: a.env.networkId,
+  });
+  const lpVaultScript = liquidVaultScript({
+    seedUtxo: lv.lpVault.seedUtxo,
+    settings: lv.settings,
+    stakeCredentialHash: stakeCredentialHash || undefined,
+    networkId: a.env.networkId,
+  });
+  if (adaVaultScript.policyId !== lv.adaVault.policyId) {
+    throw new Error(
+      `Derived ADA vault policy (${adaVaultScript.policyId}) does not match saved deployment (${lv.adaVault.policyId}).`,
+    );
+  }
+  if (lpVaultScript.policyId !== lv.lpVault.policyId) {
+    throw new Error(
+      `Derived LP vault policy (${lpVaultScript.policyId}) does not match saved deployment (${lv.lpVault.policyId}).`,
+    );
+  }
+
+  const settingsUtxo = await findSettingsUtxo(a.provider, lv.settings);
+  if (!settingsUtxo) throw new Error(`Settings UTxO not found at ${lv.settings.address}.`);
+
+  const adaUtxos = await a.provider.fetchAddressUTxOs(
+    adaVaultScript.address,
+    adaVaultScript.vaultNftUnit,
+  );
+  const adaVaultUtxo = adaUtxos.find((u) => u.output.plutusData !== undefined);
+  if (!adaVaultUtxo) throw new Error(`Live lADA vault UTxO not found at ${adaVaultScript.address}.`);
+  const adaDatum = vaultDatumFromUtxo(adaVaultUtxo);
+
+  const lpUtxos = await a.provider.fetchAddressUTxOs(
+    lpVaultScript.address,
+    lpVaultScript.vaultNftUnit,
+  );
+  const lpVaultUtxo = lpUtxos.find((u) => u.output.plutusData !== undefined);
+  if (!lpVaultUtxo) throw new Error(`Live lLP vault UTxO not found at ${lpVaultScript.address}.`);
+  const lpDatum = vaultDatumFromUtxo(lpVaultUtxo);
+
+  const zapForgeScript = ForgeScript.withOneSignature(a.operatorAddress);
+  const foreignPolicyId = resolveNativeScriptHash({ type: "sig", keyHash: operatorCred.hash });
+  const zapReceiptNameHex = stringToHex("LATTE_ZAP_RECEIPT");
+  const foreignReceiptUnit = foreignPolicyId + zapReceiptNameHex;
+
+  const adaDepositAmount = 2_000_000n;
+  const lpDepositAmount = 50n;
+
+  const { parts, sharesOutByLabel } = composeMultiVaultDepositParts({
+    vaults: [
+      {
+        script: adaVaultScript,
+        vaultUtxo: adaVaultUtxo,
+        datum: adaDatum,
+        amount: adaDepositAmount,
+        label: "ada",
+      },
+      {
+        script: lpVaultScript,
+        vaultUtxo: lpVaultUtxo,
+        datum: lpDatum,
+        amount: lpDepositAmount,
+        label: "lp",
+      },
+    ],
+    settingsUtxo,
+    shareRecipient: {
+      address: a.user2Address,
+      minLovelace: 2_500_000n,
+      extraAssets: { [foreignReceiptUnit]: 1n },
+    },
+  });
+
+  const composeTx = await submit(
+    a,
+    "atomic multi-protocol zap (lADA + lLP + foreign receipt mint)",
+    () =>
+      builder.build(
+        [
+          ...parts,
+          mint.native({
+            script: zapForgeScript,
+            assets: { [zapReceiptNameHex]: 1n },
+          }),
+        ],
+        { payer: a.operator },
+      ),
+    adaVaultScript.address,
+  );
+
+  saveRecord(network, "liquidVault", {
+    ...lv,
+    composableZap: {
+      tx: composeTx,
+      executedAt: new Date().toISOString(),
+      adaDepositLovelace: adaDepositAmount.toString(),
+      adaSharesMinted: sharesOutByLabel.ada!.toString(),
+      lpDepositAmount: lpDepositAmount.toString(),
+      lpSharesMinted: sharesOutByLabel.lp!.toString(),
+      foreignReceiptPolicyId: foreignPolicyId,
+      foreignReceiptUnit,
+      recipient: a.user2Address,
+    },
+  });
+
+  console.log("");
+  console.log("Atomic composable multi-vault zap complete:");
+  console.log(`  Tx:            ${composeTx}`);
+  console.log(`  lADA minted:   ${sharesOutByLabel.ada!.toString()}`);
+  console.log(`  lLP minted:    ${sharesOutByLabel.lp!.toString()}`);
+  console.log(`  Zap receipt:   ${foreignReceiptUnit}`);
+  console.log(`  Recipient:     ${a.user2Address}`);
+}
+
 async function main(): Promise<void> {
   const [command] = process.argv.slice(2);
   switch (command) {
@@ -731,8 +889,11 @@ async function main(): Promise<void> {
     case "prove":
       await prove();
       break;
+    case "compose":
+      await compose();
+      break;
     default:
-      throw new Error(`Unknown command "${command}". Use: info | prove`);
+      throw new Error(`Unknown command "${command}". Use: info | prove | compose`);
   }
 }
 

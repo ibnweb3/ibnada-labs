@@ -56,16 +56,6 @@ create token lovelace: _install
 redeem txhash: _install
     npx tsx src/cli.ts redeem {{txhash}}
 
-# Latte tab: show this wallet's tab address and the two accounts' balances.
-tab-info: _install
-    npx tsx src/tab-cli.ts info
-
-# Latte tab: open -> draw -> close on a real chain (about 6 minutes), and save
-# the script address and tx hashes to ../deployments/<network>.json. Needs
-# MNEMONIC (+ DEMETER_API_KEY off-devnet) in .env.local; account 0 needs ~25 test ADA.
-tab-prove: _install
-    npx tsx src/tab-cli.ts prove
-
 # Latte Liquid Vault: show wallet balances and deployed vault status.
 vault-info: _install
     npx tsx src/vault-cli.ts info
@@ -74,6 +64,11 @@ vault-info: _install
 # run InitVault -> Deposit -> Transfer -> Harvest -> Redeem -> ClaimFees.
 vault-prove: _install
     npx tsx src/vault-cli.ts prove
+
+# Latte Liquid Vault: execute one atomic composable Preprod transaction
+# depositing into both lADA + lLP vaults alongside a foreign protocol mint.
+vault-compose: _install
+    npx tsx src/vault-cli.ts compose
 
 clean:
     @rm -rf node_modules dist

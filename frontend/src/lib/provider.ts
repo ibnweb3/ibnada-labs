@@ -82,6 +82,22 @@ export function createChainProvider(settings: ProviderSettings): ChainProvider {
     }
     return new BlockfrostProvider(key);
   }
+  // Route local dev/preview browser traffic through Vite's same-origin proxy
+  // so Koios Preprod never triggers browser CORS blocks.
+  if (
+    typeof window !== "undefined" &&
+    (import.meta.env.DEV ||
+      window.location.hostname === "127.0.0.1" ||
+      window.location.hostname === "localhost")
+  ) {
+    const proxyBase = `${window.location.origin}/koios-api`;
+    return key
+      ? new (KoiosProvider as unknown as new (baseUrl: string, token: string) => KoiosProvider)(
+          proxyBase,
+          key,
+        )
+      : new KoiosProvider(proxyBase);
+  }
   return key ? new KoiosProvider("preprod", key) : new KoiosProvider("preprod");
 }
 
@@ -102,6 +118,11 @@ export type ProtocolSnapshot = {
   vaults: Record<"ada" | "lp", LiveVaultState>;
 };
 
+const RPC_EMPTY_ERR =
+  "Preprod RPC returned no UTxO data (public Koios may be rate-limiting) — click Retry or switch to Demeter/Blockfrost";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 function sumLovelace(utxos: UTxO[]): bigint {
   let total = 0n;
   for (const u of utxos) {
@@ -112,20 +133,38 @@ function sumLovelace(utxos: UTxO[]): bigint {
   return total;
 }
 
+async function withRetry<T>(fn: () => Promise<T>, retries = 3, delayMs = 700): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await sleep(delayMs * (i + 1));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function fetchLiveVault(
   provider: ChainProvider,
   descriptor: VaultDescriptor,
 ): Promise<LiveVaultState> {
-  const utxos = await provider.fetchAddressUTxOs(
-    descriptor.scriptAddress,
-    descriptor.vaultNftUnit,
-  );
-  const utxo = utxos.find((u) => u.output.plutusData !== undefined);
-  if (!utxo) {
-    throw new Error(
-      `Vault UTxO carrying ${descriptor.ticker} NFT was not found at ${descriptor.scriptAddress}.`,
+  // KoiosProvider.fetchAddressUTxOs swallows network/CORS/429 errors into [],
+  // so validate non-empty plutusData inside withRetry to actually trigger retries.
+  const utxo = await withRetry(async () => {
+    const utxos = await provider.fetchAddressUTxOs(
+      descriptor.scriptAddress,
+      descriptor.vaultNftUnit,
     );
-  }
+    const found = utxos.find((u) => u.output.plutusData !== undefined);
+    if (!found) {
+      throw new Error(RPC_EMPTY_ERR);
+    }
+    return found;
+  });
   const datum = vaultDatumFromUtxo(utxo);
   const utxoLovelace = sumLovelace([utxo]);
   return {
@@ -141,19 +180,34 @@ export async function fetchProtocolSnapshot(
   provider: ChainProvider,
 ): Promise<ProtocolSnapshot> {
   const settingsRef = PREPROD_DEPLOYMENT.settings;
-  const [settingsUtxo, smartWalletUtxos, adaVault, lpVault] = await Promise.all([
-    findSettingsUtxo(provider, settingsRef),
-    provider.fetchAddressUTxOs(PREPROD_DEPLOYMENT.smartWalletTreasury.address),
-    fetchLiveVault(provider, PREPROD_DEPLOYMENT.vaults[0]!),
-    fetchLiveVault(provider, PREPROD_DEPLOYMENT.vaults[1]!),
-  ]);
+  // Query sequentially with gentle pacing so public Koios Preprod never
+  // rate-limits a parallel burst and drops CORS headers.
+  const settingsUtxo = await withRetry(async () => {
+    const found = await findSettingsUtxo(provider, settingsRef);
+    if (!found || !found.output.plutusData) {
+      throw new Error(RPC_EMPTY_ERR);
+    }
+    return found;
+  });
+  await sleep(350);
 
-  if (!settingsUtxo || !settingsUtxo.output.plutusData) {
-    throw new Error(
-      `VaultProtocolSettings UTxO not found at ${settingsRef.address}.`,
+  const smartWalletUtxos = await withRetry(async () => {
+    const utxos = await provider.fetchAddressUTxOs(
+      PREPROD_DEPLOYMENT.smartWalletTreasury.address,
     );
-  }
-  const decoded = decodeVaultSettings(settingsUtxo.output.plutusData, 0);
+    if (utxos.length === 0) {
+      throw new Error(RPC_EMPTY_ERR);
+    }
+    return utxos;
+  });
+  await sleep(350);
+
+  const adaVault = await fetchLiveVault(provider, PREPROD_DEPLOYMENT.vaults[0]!);
+  await sleep(350);
+
+  const lpVault = await fetchLiveVault(provider, PREPROD_DEPLOYMENT.vaults[1]!);
+
+  const decoded = decodeVaultSettings(settingsUtxo.output.plutusData!, 0);
 
   return {
     fetchedAt: Date.now(),

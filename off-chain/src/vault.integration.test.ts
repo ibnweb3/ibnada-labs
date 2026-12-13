@@ -132,15 +132,28 @@ function keyCredential(address: string): Credential {
       const u1 = await mkWallet();
       const u2 = await mkWallet();
 
-      await Promise.all([
-        provider.addressTopup(op.address, "10"),
-        provider.addressTopup(op.address, "1000"),
-        provider.addressTopup(op.address, "1000"),
-        provider.addressTopup(u1.address, "10"),
-        provider.addressTopup(u1.address, "100"),
-        provider.addressTopup(u2.address, "10"),
-        provider.addressTopup(u2.address, "20"),
-      ]);
+      // Yaci's faucet spends one UTxO per top-up, so parallel top-ups race for
+      // it ("All inputs are spent"). Fund one at a time, retrying briefly.
+      const topups: Array<[string, string]> = [
+        [op.address, "10"],
+        [op.address, "1000"],
+        [op.address, "1000"],
+        [u1.address, "10"],
+        [u1.address, "100"],
+        [u2.address, "10"],
+        [u2.address, "20"],
+      ];
+      for (const [address, ada] of topups) {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            await provider.addressTopup(address, ada);
+            break;
+          } catch (err) {
+            if (attempt >= 5) throw err;
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+        }
+      }
       await Promise.all([
         poll(() => provider.fetchAddressUTxOs(op.address), (xs) => xs.length >= 3),
         poll(() => provider.fetchAddressUTxOs(u1.address), (xs) => xs.length >= 2),

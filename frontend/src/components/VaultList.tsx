@@ -20,8 +20,7 @@ type Props = {
 function CopyButton({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = async (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
@@ -32,7 +31,7 @@ function CopyButton({ label, value }: { label: string; value: string }) {
   };
 
   return (
-    <button type="button" className="btn btn-sm" onClick={handleCopy}>
+    <button type="button" className="btn btn-sm" onClick={() => void handleCopy()}>
       {copied ? `✓ Copied ${label}` : `Copy ${label}`}
     </button>
   );
@@ -93,72 +92,78 @@ export function VaultList({
           const active = v.descriptor.id === selectedId;
           const score = computeVaultScore(v, snapshot);
           return (
-            <div
+            <article
               key={d.id}
               className={`vault-card ${active ? "vault-card-active" : ""}`}
-              onClick={() => onSelect(d.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(d.id);
-                }
-              }}
             >
-              <div className="vault-top">
-                <div>
-                  <div className="vault-title">
-                    {d.name} ({d.ticker})
+              <button
+                type="button"
+                className="vault-select-btn"
+                aria-pressed={active}
+                onClick={() => onSelect(d.id)}
+              >
+                <div className="vault-top">
+                  <div>
+                    <div className="vault-title">
+                      {d.name} ({d.ticker})
+                    </div>
+                    <div className="vault-sub">
+                      Underlying: <span className="mono">{d.underlyingSymbol}</span> · Policy{" "}
+                      <span className="mono">{shortHash(d.policyId, 8, 6)}</span>
+                    </div>
                   </div>
-                  <div className="vault-sub">
-                    Underlying: <span className="mono">{d.underlyingSymbol}</span> · Policy{" "}
-                    <span className="mono">{shortHash(d.policyId, 8, 6)}</span>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-end",
+                      gap: 6,
+                    }}
+                  >
+                    <span className="vault-price-badge tabular">
+                      1 {d.ticker} = {formatSharePrice(v.sharePriceScaled)} {d.underlyingSymbol}
+                    </span>
+                    <span className="pill pill-live tabular">
+                      Score {score.total}/100 ({score.grade})
+                    </span>
                   </div>
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                  <span className="vault-price-badge tabular">
-                    1 {d.ticker} = {formatSharePrice(v.sharePriceScaled)} {d.underlyingSymbol}
-                  </span>
-                  <span className="pill pill-live tabular">
-                    Score {score.total}/100 ({score.grade})
-                  </span>
-                </div>
-              </div>
 
-              <div className="vault-metrics tabular">
-                <div>
-                  <div className="metric-k">Accounted TVL</div>
-                  <div className="metric-v">
-                    {d.id === "ada"
-                      ? formatAdaOrUsd(v.datum.accountedAssets, currency, priceFeed)
-                      : `${formatUnits(v.datum.accountedAssets, d.underlyingDecimals)} ${d.underlyingSymbol}`}
+                <div className="vault-metrics tabular">
+                  <div>
+                    <div className="metric-k">Total Value Locked</div>
+                    <div className="metric-v">
+                      {d.id === "ada"
+                        ? formatAdaOrUsd(v.datum.accountedAssets, currency, priceFeed)
+                        : `${formatUnits(v.datum.accountedAssets, d.underlyingDecimals)} ${d.underlyingSymbol}`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="metric-k">Liquid Shares Supply</div>
+                    <div className="metric-v">
+                      {formatUnits(v.datum.totalShares, d.shareDecimals)} {d.ticker}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="metric-k">Total Yield Earned</div>
+                    <div className="metric-v">
+                      {d.id === "ada"
+                        ? formatAdaOrUsd(v.datum.totalYieldHarvested, currency, priceFeed)
+                        : `${formatUnits(v.datum.totalYieldHarvested, d.underlyingDecimals)} ${d.underlyingSymbol}`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="metric-k">Fees Accrued / Swept</div>
+                    <div className="metric-v">
+                      {formatUnits(v.datum.accruedFees, d.underlyingDecimals)} /{" "}
+                      {formatUnits(v.datum.totalFeesPaid, d.underlyingDecimals)}{" "}
+                      {d.underlyingSymbol}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="metric-k">Total Liquid Shares</div>
-                  <div className="metric-v">
-                    {formatUnits(v.datum.totalShares, d.shareDecimals)} {d.ticker}
-                  </div>
-                </div>
-                <div>
-                  <div className="metric-k">Cumulative Yield Harvested</div>
-                  <div className="metric-v">
-                    {d.id === "ada"
-                      ? formatAdaOrUsd(v.datum.totalYieldHarvested, currency, priceFeed)
-                      : `${formatUnits(v.datum.totalYieldHarvested, d.underlyingDecimals)} ${d.underlyingSymbol}`}
-                  </div>
-                </div>
-                <div>
-                  <div className="metric-k">Accrued / Paid Protocol Fees</div>
-                  <div className="metric-v">
-                    {formatUnits(v.datum.accruedFees, d.underlyingDecimals)} /{" "}
-                    {formatUnits(v.datum.totalFeesPaid, d.underlyingDecimals)} {d.underlyingSymbol}
-                  </div>
-                </div>
-              </div>
+              </button>
 
-              <div className="vault-links" onClick={(e) => e.stopPropagation()}>
+              <div className="vault-links">
                 <CopyButton label="Address" value={d.scriptAddress} />
                 <CopyButton label="Share ID" value={d.shareUnit} />
                 <a href={cardanoscanAddress(d.scriptAddress)} target="_blank" rel="noreferrer">
@@ -168,7 +173,7 @@ export function VaultList({
                   Share Policy ↗
                 </a>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>

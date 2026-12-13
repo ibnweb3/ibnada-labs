@@ -75,9 +75,21 @@ const HISTORICAL_PROOFS: ProofRow[] = [
     source: "Preprod Deploy",
   },
   {
+    txHash: PREPROD_DEPLOYMENT.lpTransactions.depositTx,
+    component: "lLP Vault",
+    action: "Deposit 1,000 MIN_ADA_USDC_LP -> mint liquid lLP shares",
+    source: "Preprod Deploy",
+  },
+  {
     txHash: PREPROD_DEPLOYMENT.lpTransactions.harvestTx,
     component: "lLP Vault",
     action: "Harvest +100 LP yield (share price -> 1.089910)",
+    source: "Preprod Deploy",
+  },
+  {
+    txHash: PREPROD_DEPLOYMENT.lpTransactions.redeemTx,
+    component: "lLP Vault",
+    action: "User 1 redeems half liquid lLP shares for LP + yield",
     source: "Preprod Deploy",
   },
   {
@@ -85,6 +97,12 @@ const HISTORICAL_PROOFS: ProofRow[] = [
     component: "lLP Vault",
     action: "ClaimFees in native LP tokens to treasury",
     source: "Preprod Deploy",
+  },
+  {
+    txHash: PREPROD_DEPLOYMENT.composableZap.tx,
+    component: "Atomic Multi-Protocol Zap",
+    action: "1 tx: Deposit 2 ADA (lADA) + 50 LP (lLP) + foreign ZAP_RECEIPT mint",
+    source: "Preprod Composability",
   },
 ];
 

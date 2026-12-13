@@ -208,6 +208,7 @@ export function App() {
     <div className="page">
       <Header
         paused={snapshot?.settings.paused ?? null}
+        syncError={fetchError !== null}
         perfFeeBps={snapshot?.settings.perfFeeBps ?? null}
         exitFeeBps={snapshot?.settings.exitFeeBps ?? null}
         currency={currency}
@@ -236,6 +237,30 @@ export function App() {
         <button type="button" className="btn" onClick={() => void refreshChain()} disabled={loading}>
           {loading ? "Refreshing…" : "Refresh Chain State"}
         </button>
+      </section>
+
+      <section className="how-strip" aria-label="How Latte works">
+        <div className="how-step">
+          <span className="how-num tabular">1</span>
+          <div>
+            <strong>Deposit ADA or LP</strong>
+            <span>Assets lock in a staked eUTxO vault with anti-inflation share accounting.</span>
+          </div>
+        </div>
+        <div className="how-step">
+          <span className="how-num tabular">2</span>
+          <div>
+            <strong>Hold Liquid Shares</strong>
+            <span>Receive transferable lADA or lLP tokens that stay spendable anywhere.</span>
+          </div>
+        </div>
+        <div className="how-step">
+          <span className="how-num tabular">3</span>
+          <div>
+            <strong>Compound &amp; Withdraw</strong>
+            <span>Harvested yield lifts the share rate; withdrawals remain open even if paused.</span>
+          </div>
+        </div>
       </section>
 
       {fetchError && (
@@ -268,7 +293,11 @@ export function App() {
             {adaVault ? formatAdaOrUsd(adaVault.datum.accountedAssets, currency, priceFeed) : "—"}
           </div>
           <div className="kpi-sub">
-            {adaVault ? `1 lADA = ${formatSharePrice(adaVault.sharePriceScaled)} ADA` : "Reading preprod…"}
+            {adaVault
+              ? `1 lADA = ${formatSharePrice(adaVault.sharePriceScaled)} ADA`
+              : fetchError
+                ? "Unavailable"
+                : "Reading preprod…"}
           </div>
         </div>
 
@@ -278,7 +307,11 @@ export function App() {
             {lpVault ? `${formatUnits(lpVault.datum.accountedAssets, 0)} LP` : "—"}
           </div>
           <div className="kpi-sub">
-            {lpVault ? `1 lLP = ${formatSharePrice(lpVault.sharePriceScaled)} LP` : "Reading preprod…"}
+            {lpVault
+              ? `1 lLP = ${formatSharePrice(lpVault.sharePriceScaled)} LP`
+              : fetchError
+                ? "Unavailable"
+                : "Reading preprod…"}
           </div>
         </div>
 

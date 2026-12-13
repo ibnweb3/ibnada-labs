@@ -29,12 +29,7 @@ Thumbs.db
 /on-chain/plutus.json
 *.yaci-devnet.log
 
-# Runner run records and logs
-/runner/data/
-
-# Optional local seed for the runner image (large; see runner/image/warm.sh)
-/runner/image/seed/*.tar
-
-# Codex pass report & local frontend env
+# Local frontend env & build state
 /.codex-pass.md
 frontend/.env
+*.tsbuildinfo

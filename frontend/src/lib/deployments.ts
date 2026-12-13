@@ -26,6 +26,7 @@ export const PREPROD_DEPLOYMENT = {
   smartWalletTreasury: lv.smartWalletTreasury,
   adaTransactions: lv.adaVault.transactions,
   lpTransactions: lv.lpVault.transactions,
+  composableZap: lv.composableZap,
   vaults: [
     {
       id: "ada",

@@ -1022,3 +1022,99 @@ test attack_excessive_fee_bps_in_settings_rejected() fail {
     }
   run_spend(d0, Deposit { amount }, 1, tx)
 }
+
+// ---------------------------------------------- Same-Tx Composability Tests
+
+const foreign_protocol_id =
+  #"abababababababababababababababababababababababababababab"
+
+test composable_deposit_with_foreign_script_and_mint_succeeds() {
+  let d0 = empty_ada_datum()
+  let amount = 10_000_000
+  let shares = preview_deposit(amount, 0, 0)
+  let d1 = VaultDatum { ..d0, accounted_assets: amount, total_shares: shares }
+  let foreign_in =
+    Input {
+      output_reference: ref(5),
+      output: Output {
+        address: address.from_script(foreign_protocol_id),
+        value: assets.from_lovelace(5_000_000),
+        datum: NoDatum,
+        reference_script: None,
+      },
+    }
+  let router_out =
+    Output {
+      address: address.from_script(foreign_protocol_id),
+      value: assets.from_lovelace(2_000_000)
+        |> assets.add(own_policy_id, share_token_name, shares)
+        |> assets.add(foreign_protocol_id, "DEBT", 500),
+      datum: NoDatum,
+      reference_script: None,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [vault_input(1, ada_vault_output(d0, 2_000_000)), foreign_in],
+      reference_inputs: [settings_ref_input(False, 1_000, 25)],
+      outputs: [ada_vault_output(d1, 2_000_000 + amount), router_out],
+      mint: assets.from_asset(own_policy_id, share_token_name, shares)
+        |> assets.add(foreign_protocol_id, "DEBT", 500),
+    }
+  run_mint(SyncShares, tx) && run_spend(d0, Deposit { amount }, 1, tx)
+}
+
+test composable_harvest_with_foreign_mint_and_script_strategist_succeeds() {
+  let d1 =
+    VaultDatum {
+      ..empty_ada_datum(),
+      accounted_assets: 100_000_000,
+      total_shares: 100_000_000_000,
+      strategist: Script(strategist_script),
+    }
+  let yield_amount = 10_000_000
+  let fee = ceil_bps(yield_amount, 1_000)
+  let d2 =
+    VaultDatum {
+      ..d1,
+      accounted_assets: 100_000_000 + yield_amount - fee,
+      accrued_fees: fee,
+      total_yield_harvested: yield_amount,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [vault_input(1, ada_vault_output(d1, 102_000_000))],
+      reference_inputs: [settings_ref_input(False, 1_000, 25)],
+      outputs: [ada_vault_output(d2, 112_000_000)],
+      mint: assets.from_asset(foreign_protocol_id, "ZAP_RECEIPT", 1),
+      withdrawals: [Pair(Script(strategist_script), 0)],
+    }
+  run_spend(d1, Harvest { yield_amount }, 1, tx)
+}
+
+test composable_dual_vault_claim_fees_isolated_by_own_ref_succeeds() {
+  let d2 =
+    VaultDatum {
+      ..empty_ada_datum(),
+      accounted_assets: 100_000_000,
+      total_shares: 100_000_000_000,
+      accrued_fees: 2_000_000,
+    }
+  let d3 = VaultDatum { ..d2, accrued_fees: 0, total_fees_paid: 2_000_000 }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [
+        vault_input(1, ada_vault_output(d2, 104_000_000)),
+        vault_input(2, ada_vault_output(d2, 104_000_000)),
+      ],
+      reference_inputs: [settings_ref_input(False, 1_000, 25)],
+      outputs: [
+        ada_vault_output(d3, 102_000_000),
+        fee_payout_output(ref(1), 2_000_000),
+        fee_payout_output(ref(2), 2_000_000),
+      ],
+    }
+  run_spend(d2, ClaimFees, 1, tx) && run_spend(d2, ClaimFees, 2, tx)
+}

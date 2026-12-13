@@ -537,3 +537,101 @@ export function transferSharesParts(p: TransferSharesParams): PartEntry[] {
     }),
   ];
 }
+
+export type ComposableVaultLeg = {
+  script: VaultScript;
+  vaultUtxo: UTxO;
+  datum: VaultDatum;
+  amount: bigint;
+  label: string;
+};
+
+export type ComposeMultiVaultDepositParams = {
+  vaults: ComposableVaultLeg[];
+  settingsUtxo: UTxO;
+  shareRecipient?: {
+    address: string;
+    minLovelace?: bigint;
+    extraAssets?: Record<string, bigint>;
+  };
+};
+
+/**
+ * Composes deposits across multiple Liquid Vaults (and optionally an external
+ * protocol output / mint in the same transaction) while attaching the shared
+ * `Settings` reference UTxO once.
+ */
+export function composeMultiVaultDepositParts(
+  p: ComposeMultiVaultDepositParams,
+): { parts: PartEntry[]; sharesOutByLabel: Record<string, bigint> } {
+  if (p.vaults.length === 0) {
+    throw new Error("At least one vault leg is required.");
+  }
+  const parts: PartEntry[] = [];
+  const sharesOutByLabel: Record<string, bigint> = {};
+  const recipientValue: Record<string, bigint> = {
+    lovelace: p.shareRecipient?.minLovelace ?? VAULT_MIN_PAYOUT_ADA,
+    ...(p.shareRecipient?.extraAssets ?? {}),
+  };
+
+  for (const leg of p.vaults) {
+    if (leg.amount <= 0n) {
+      throw new Error(`Deposit amount for ${leg.label} must be positive.`);
+    }
+    const sharesOut = previewDeposit(
+      leg.amount,
+      leg.datum.accountedAssets,
+      leg.datum.totalShares,
+    );
+    if (sharesOut <= 0n) {
+      throw new Error(
+        `Deposit amount for ${leg.label} is too small to mint at least 1 share unit.`,
+      );
+    }
+    sharesOutByLabel[leg.label] = sharesOut;
+    const nextDatum: VaultDatum = {
+      ...leg.datum,
+      accountedAssets: leg.datum.accountedAssets + leg.amount,
+      totalShares: leg.datum.totalShares + sharesOut,
+    };
+    const nextValue = adjustVaultValue(
+      leg.vaultUtxo.output.amount,
+      underlyingUnitOf(leg.datum),
+      leg.amount,
+    );
+    parts.push(
+      spend.plutus({
+        utxo: leg.vaultUtxo,
+        script: { code: leg.script.code, version: leg.script.version },
+        redeemer: { data: depositRedeemer(leg.amount) },
+        label: `${leg.label}-in`,
+      }),
+      mint.plutus({
+        script: { code: leg.script.code, version: leg.script.version },
+        redeemer: { data: syncSharesMintRedeemer() },
+        assets: { [SHARE_TOKEN_NAME_HEX]: sharesOut },
+      }),
+      output({
+        address: leg.vaultUtxo.output.address,
+        value: nextValue,
+        datum: { type: "inline", data: vaultDatumToData(nextDatum) },
+        label: `${leg.label}-out`,
+      }),
+    );
+    recipientValue[leg.script.shareUnit] =
+      (recipientValue[leg.script.shareUnit] ?? 0n) + sharesOut;
+  }
+
+  parts.push(referenceInput({ utxo: p.settingsUtxo, label: "settings" }));
+
+  if (p.shareRecipient) {
+    parts.push(
+      output({
+        address: p.shareRecipient.address,
+        value: recipientValue,
+        label: "composedRecipient",
+      }),
+    );
+  }
+  return { parts, sharesOutByLabel };
+}

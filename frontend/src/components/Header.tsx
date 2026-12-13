@@ -13,6 +13,7 @@ type WalletInfo = {
 
 type Props = {
   paused: boolean | null;
+  syncError: boolean;
   perfFeeBps: bigint | null;
   exitFeeBps: bigint | null;
   currency: CurrencyMode;
@@ -29,6 +30,7 @@ type Props = {
 
 export function Header({
   paused,
+  syncError,
   perfFeeBps,
   exitFeeBps,
   currency,
@@ -129,7 +131,9 @@ export function Header({
         <span className="pill">Cardano Preprod</span>
 
         {paused === null ? (
-          <span className="pill">Syncing Settings…</span>
+          <span className={`pill ${syncError ? "pill-paused" : ""}`}>
+            {syncError ? "RPC Unavailable" : "Syncing Settings…"}
+          </span>
         ) : paused ? (
           <span className="pill pill-paused">
             <span className="pill-dot" />
@@ -169,6 +173,11 @@ export function Header({
             onMouseDown={(e) => {
               e.preventDefault();
               setOpenMenu(openMenu === "provider" ? null : "provider");
+            }}
+            onClick={(e) => {
+              if (e.detail === 0) {
+                setOpenMenu(openMenu === "provider" ? null : "provider");
+              }
             }}
           >
             Provider: {providerSettings.kind.toUpperCase()}
@@ -227,6 +236,11 @@ export function Header({
                 e.preventDefault();
                 setOpenMenu(openMenu === "wallet" ? null : "wallet");
               }}
+              onClick={(e) => {
+                if (e.detail === 0) {
+                  setOpenMenu(openMenu === "wallet" ? null : "wallet");
+                }
+              }}
             >
               {connectedWalletName}: {shortHash(connectedAddress, 9, 5)} ·{" "}
               {walletAda !== null ? `${formatUnits(walletAda, 6, 2)} ADA` : "—"}
@@ -239,6 +253,11 @@ export function Header({
               onMouseDown={(e) => {
                 e.preventDefault();
                 void toggleWalletMenu();
+              }}
+              onClick={(e) => {
+                if (e.detail === 0) {
+                  void toggleWalletMenu();
+                }
               }}
             >
               Connect Wallet

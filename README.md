@@ -1,130 +1,178 @@
-# Latte
+# Latte — Liquid Yield & LP Vaults on Cardano
 
-**Push your code. Grab a latte. Come back to proof.**
+**ERC-4626–style composable yield vaults (`lADA` + `lLP`) powered by one reusable Aiken validator and IOG's `ContractsLibrary`.**
 
-Latte runs Cardano test suites for you: paste a repo, Latte runs `just test`
-in a clean, sealed container with a warmed-up devnet, and hands back a signed
-receipt you can check on chain. Plans are paid as a **tab**: the price streams
-to Latte second by second, and you can close the tab at any time and get the
-unused part back.
+Team **IbnAdaLabs**: [@IbnWeb3](https://github.com/ibnweb3) (solo builder) · Cardano DevX Hackathon 2026
 
-Team **IbnAdaLabs**: [ibnweb3](https://github.com/ibnweb3) (solo builder).
+> Protocol Spec: [`spec/liquid_vault.md`](spec/liquid_vault.md) · Pitch Deck: [`docs/PITCH.pdf`](docs/PITCH.pdf) · Preprod Deployment: [`deployments/preprod.json`](deployments/preprod.json)
 
-> Status (Dec 12): the tab contract is built, tested and deployed on preprod.
-> The [runner](runner/README.md) runs a repo's `just test` in a sealed
-> container with no internet. Receipts, website and agent tools are in progress.
+---
 
-## Deployed on preprod
+## Why Latte Exists (AlphaGrowth Core Gap #5)
 
-| What | Value |
-|---|---|
-| Validator | `tab.tab.spend` (spec: [`spec/tab.md`](spec/tab.md), code: [`on-chain/validators/tab.ak`](on-chain/validators/tab.ak)) |
-| Script hash | `e7b1b4e24bacd388d60b4ee88a7f9b5ae7a16f9436a8e47b83c06d0a` |
-| Script address | [`addr_test1wrnmrd8zfwkd8zxkpd8w3znlnddw0gt0jsm23erms0qx6zs9fpcvn`](https://preprod.cardanoscan.io/address/addr_test1wrnmrd8zfwkd8zxkpd8w3znlnddw0gt0jsm23erms0qx6zs9fpcvn) |
-| Parameters | operator key hash `c7a98c1ce076740171fb57c14db83664654d756e70fce84395e065f5`, payout to that key's address |
+Cardano DeFi still lacks a **unified, composable vault standard** equivalent to Ethereum's **ERC-4626**.
 
-The tab adds no minting policy, so there is no policy ID. Full record:
-[`deployments/preprod.json`](deployments/preprod.json).
+- **For depositors:** Staking ADA or farming DEX LP positions leaves users either managing manual harvests or locked inside non-standard scripts whose positions cannot easily move or compose across DeFi.
+- **For protocols:** Every DEX and yield product rolls bespoke custody and accounting contracts, fragmenting liquidity and forcing aggregators or lending markets to write custom adapters for each pool.
 
-**A real round trip on preprod** (10 ADA tab, streaming over 60 minutes):
+**Latte solves this with one parameterized Aiken validator ([`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)):**
+1. **Deposit** ADA or any Cardano native LP token and mint liquid, freely transferable **`SHARE` tokens** (`lADA` / `lLP`).
+2. **Keep staking & earning:** ADA vaults preserve their exact stake credential so native ADA staking continues undisturbed; Strategist harvests compound yield into `accounted_assets`, raising every share token's exchange rate automatically.
+3. **Redeem anytime:** Burn `SHARE` tokens to withdraw principal plus compounded yield—even when protocol deposits/harvests are paused.
 
-| Step | Transaction | What happened |
+---
+
+## Same-Transaction Multi-Protocol Composability
+
+Like ERC-4626 on EVM, Latte's eUTxO validator is explicitly built so other Cardano protocols can compose with Vault spends in a **single atomic transaction** (DEX swaps, lending collateral locks, smart wallets, or multi-vault zaps):
+
+- **Open inputs & outputs:** `liquid_vault` locates its own UTxO by `own_ref` (`find_input`) and its continuing state by its 1-of-1 `VAULT` thread NFT—never hardcoding transaction input/output counts or indices, and never restricting where minted `SHARE` tokens or redeemed assets go.
+- **Policy-scoped mint checks:** Every action checks `tx.mint |> assets.tokens(own_policy)` rather than total transaction mints. Even during `Harvest` and `ClaimFees` (`mint_pairs == []`), external protocols in the same transaction can freely mint or burn their own LP, debt, or receipt tokens.
+- **Open reference inputs & `withdraw-0` hooks:** Protocol governance (`ContractsLibrary` `Settings`) is read via `list.find` on `tx.reference_inputs` (so one `Settings` UTxO can serve multiple vault spends in one transaction), and `Harvest` supports `Script` strategists via `contracts_library/authorization` `withdraw-0`.
+- **Double-satisfaction safety under batching:** `ClaimFees` binds each treasury payout output to `InlineDatum(own_ref)`, so sweeping multiple vaults into one transaction cannot satisfy two fee claims with a single payout.
+
+**Live Preprod Composability Proof — 1-Transaction Multi-Protocol Zap:**
+[`6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1`](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1)
+In **one Cardano Preprod transaction**, [`composeMultiVaultDepositParts`](off-chain/src/vault.ts) simultaneously:
+- Deposited `2 ADA` into **`lADA`** -> minted `1,632,652,957` share units
+- Deposited `50 MIN_ADA_USDC_LP` into **`lLP`** -> minted `45,795` share units
+- Minted `1` external `LATTE_ZAP_RECEIPT` native token (`76dbc9bd…5054`)
+- Shared **1 deduplicated `Settings` reference input** and routed every newly minted asset into one combined recipient UTxO (`addr_test1qp5e…nl5`).
+
+---
+
+## Live Cardano Preprod Deployment
+
+All contracts and 17 `liquidVault` lifecycle transactions are confirmed on **Cardano Preprod** (full JSON record in [`deployments/preprod.json`](deployments/preprod.json)).
+
+### Contracts & On-Chain Addresses
+
+| Component | Script Hash / Policy ID | Address / Explorer Link |
 |---|---|---|
-| Open | [`b4a23e76…d299`](https://preprod.cardanoscan.io/transaction/b4a23e7686cb6637106d92080198d923226d70ffa354dc062bf2ce840633d299) | The subscriber locks 10 ADA at the tab address. |
-| Draw | [`c5c0f2d7…99f7`](https://preprod.cardanoscan.io/transaction/c5c0f2d77096fc26e68af8831485925738abeaf5605a6cd22e16b1271b7a99f7) | About 4 minutes in, Latte draws the 0.616666 ADA that has streamed; 9.383334 ADA stays locked. |
-| Close | [`c0549e9c…9dff`](https://preprod.cardanoscan.io/transaction/c0549e9c154c4d4312bcbe0a496995bff2effaa1ed4a5c4a1870b94bbe649dff) | The subscriber closes early. Latte had earned 0.722222 ADA more; its payout is raised to the 1.5 ADA minimum an output must hold, and the subscriber gets 7.883334 ADA back. |
+| **`liquid_vault.liquid_vault.spend`** | `31d736298907a5021b2bc84e1dd6ee0ece01f4998da006acec05e061` | Parameterized validator (`on-chain/validators/liquid_vault.ak`) |
+| **`ContractsLibrary` `Settings`** | `691d8819629b2a002f877a9f7941a9584ca67b439f9732726d5c42d5` | [`addr_test1wp53mzqev2dj5qp0saaf772p49vyefnmgw0ewvnjd4wy94gs2neey`](https://preprod.cardanoscan.io/address/addr_test1wp53mzqev2dj5qp0saaf772p49vyefnmgw0ewvnjd4wy94gs2neey) |
+| **`ContractsLibrary` `Smart wallet` Treasury** | `ef2fc53a463998885ad49fbf7db221e4beb884df158b98cc7fb115f1` | [`addr_test1wrhjl3f6gcue3zz66j0m7ldjy8jtawyymu2chxxv07c3tug2elarw`](https://preprod.cardanoscan.io/address/addr_test1wrhjl3f6gcue3zz66j0m7ldjy8jtawyymu2chxxv07c3tug2elarw) |
+| **Staked ADA Vault (`lADA`)** | [`fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1`](https://preprod.cardanoscan.io/tokenPolicy/fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1) | [`addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz`](https://preprod.cardanoscan.io/address/addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz) |
+| **Liquid LP Vault (`lLP` / `MIN_ADA_USDC_LP`)** | [`ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b141719`](https://preprod.cardanoscan.io/tokenPolicy/ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b141719) | [`addr_test1zrwudw2fxtk564vrwtc0agjvxluewyf6nmnleazwdv2pwxgk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qsfk73qe`](https://preprod.cardanoscan.io/address/addr_test1zrwudw2fxtk564vrwtc0agjvxluewyf6nmnleazwdv2pwxgk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qsfk73qe) |
+| **Smart Wallet Config `Settings`** | `f8557a97f1ef2370719e9ffab4556b81f275a9b25d9df751dc678e6d` | [`addr_test1wru9275h78hjxur3n60l4dz4dwqlyadfkfwema63m3ncumg9axp7q`](https://preprod.cardanoscan.io/address/addr_test1wru9275h78hjxur3n60l4dz4dwqlyadfkfwema63m3ncumg9axp7q) |
+| **Protocol Treasury Payout Address** | — | [`addr_test1qrr6nrquupm8gqt3ldtuzndcxejx2nt4dec0e6zrjhsxtagk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs8ps0m5`](https://preprod.cardanoscan.io/address/addr_test1qrr6nrquupm8gqt3ldtuzndcxejx2nt4dec0e6zrjhsxtagk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs8ps0m5) |
 
-Rerun it yourself with a funded preprod wallet (see `off-chain/.env.example`):
+### Confirmed Preprod Proof (17 Transactions)
 
-```bash
-just -f off-chain/Justfile tab-prove
-```
+| Flow | Step | Transaction |
+|---|---|---|
+| **Settings** | Launch `VaultProtocolSettings` (`10%` perf / `0.25%` exit) | [`3922cfc3…dc62`](https://preprod.cardanoscan.io/transaction/3922cfc36b5989cea97632ac8a791de5ebb734d23f23887e7cc06abbc4d7dc62) |
+| **Smart Wallet** | Mint treasury + register `SpendingLimit` & `FeeCap` | [`e1d74f8f…9257`](https://preprod.cardanoscan.io/transaction/e1d74f8f1f2a8e2e884ec85ed2f10df163ac7a3c682814982768a1db8c419257) |
+| **Smart Wallet** | Deposit 5 ADA reserve into Smart Wallet | [`71919ece…71162`](https://preprod.cardanoscan.io/transaction/71919ece9ed4816ccf4246970878e0703cab3196b0697336d67a4122f6e71162) |
+| **Smart Wallet** | Spend 2 ADA authorized by `withdraw-0` policy scripts | [`bb0336fb…a1ec`](https://preprod.cardanoscan.io/transaction/bb0336fb7bc8ad0a5b15886bb83c4eaf8ec84976c523ae599e8230e10682a1ec) |
+| **`lADA` Vault** | `InitVault` at staked script address | [`b12edd5b…9e06`](https://preprod.cardanoscan.io/transaction/b12edd5b793ba13a2f75e44c3c70f4072692e68bfaebd78ee5547a7113bd9e06) |
+| **`lADA` Vault** | `Deposit` 20 ADA -> mint liquid `lADA` shares | [`6659e07a…9314`](https://preprod.cardanoscan.io/transaction/6659e07a82746e191aef53f2b5beeaf660450959f5fa4271e1962ead815f9314) |
+| **`lADA` Vault** | Transfer half of `lADA` shares from User 1 to User 2 | [`6a577f4b…1797`](https://preprod.cardanoscan.io/transaction/6a577f4b7927cac91dc207846af7e6412a982b298fbc55ddca71922df1811797) |
+| **`lADA` Vault** | `Harvest` +5 ADA yield (rate `1.000` -> `1.224999` ADA) | [`8be9df01…fc65`](https://preprod.cardanoscan.io/transaction/8be9df011dc49b8b32c02955fc7d1e716d8b2ea1b558480a01f4b8d1fd94fc65) |
+| **`lADA` Vault** | User 2 `Redeem` transferred `lADA` (gets principal + yield) | [`5c132065…748f`](https://preprod.cardanoscan.io/transaction/5c1320652d90f62011f9c73583cefd70794b58e9b8fd4855b173bb7146c2748f) |
+| **`lADA` Vault** | `ClaimFees` (`0.530625` ADA) with `InlineDatum(own_ref)` | [`ace2e984…d2db`](https://preprod.cardanoscan.io/transaction/ace2e9844dbaa2caf7d85fd6de5a7b83738ba35b745f1b63796668522058d2db) |
+| **`lLP` Vault** | Mint demo `MIN_ADA_USDC_LP` underlying tokens | [`1eb859c2…bfdc`](https://preprod.cardanoscan.io/transaction/1eb859c2f0997c7d8143a466a13cb08c8cab54f68d6adad877cc6d09f9fdbfdc) |
+| **`lLP` Vault** | `InitVault` for `MIN_ADA_USDC_LP` | [`a0461f42…3bd8`](https://preprod.cardanoscan.io/transaction/a0461f4263bfcfffec0c360a2ac5a9f478bd295384d78c7399e41812bb4d3bd8) |
+| **`lLP` Vault** | `Deposit` `1,000` LP -> mint liquid `lLP` shares | [`2660692f…d441`](https://preprod.cardanoscan.io/transaction/2660692f3c3e3a5238673c84ac17f886cc7d08d1dc897b69960837a33a5fd441) |
+| **`lLP` Vault** | `Harvest` +100 LP yield (rate `1.000` -> `1.089910` LP) | [`d6c74c0f…ff4`](https://preprod.cardanoscan.io/transaction/d6c74c0f11d0c2879c4a2e5323663a8a09a5e66360f4512abd768aa0e1c03ff4) |
+| **`lLP` Vault** | User 1 `Redeem` half of `lLP` shares | [`a59cbcf8…9630`](https://preprod.cardanoscan.io/transaction/a59cbcf87defa63907c9050db1a94cf845e254faa72103bffb88c80605589630) |
+| **`lLP` Vault** | `ClaimFees` (`12` LP) with `InlineDatum(own_ref)` | [`6b9951e1…01b4`](https://preprod.cardanoscan.io/transaction/6b9951e1369efc1f45625cd6d3608fd165aadb686fd49a82444dfb361bac01b4) |
+| **Composability** | **Atomic Zap**: Deposit `lADA` + `lLP` + foreign receipt mint in 1 tx | [`6cd11114…cbb1`](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1) |
 
-### How the tab works
+---
 
-A tab is a [contracts-library](https://github.com/input-output-hk/contracts-library)
-**linear vesting** UTxO: same datum, and Latte's draws go through the
-library's own `validate_claim`. The library only lets the locker recover funds
-after the schedule ends, so the `tab` validator adds one action, **Close**: the
-subscriber can end the tab at any time and Latte gets exactly what has
-streamed. Close reads the transaction's *upper* time bound, so a subscriber
-cannot backdate a close to pay less, and each payout is tagged with its own
-tab's output reference, so one payout cannot pay for two tabs. Both attacks
-have tests.
+## Security Invariants & Audit Hardening
 
-## Architecture
+Designed with adversarial audit defense first (`30` unit + attack + composability tests in [`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)):
 
-```
-ibnada-labs/
-├── Justfile                    # Task orchestration
-├── AGENTS.md                   # Guidance for AI coding agents (CLAUDE.md imports it)
-├── on-chain/                   # Aiken
-├── off-chain/                  # MeshJS (TypeScript)
-├── devnet/                     # Yaci DevKit (TypeScript)
-├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
-├── spec/                       # Protocol specification (plain Markdown)
-└── README.md
-```
+- **First-depositor inflation defense:** Share math prices against datum-tracked `accounted_assets` (never raw UTxO balances) plus ERC-4626 virtual offsets (`virtual_shares = 1_000`, `virtual_assets = 1`). Sending an unsolicited 10,000 ADA donation to the vault UTxO cannot manipulate the share rate (`attack_first_depositor_donation_inflation_blocked`).
+- **Vault-favouring rounding:** Deposited shares round down, redeemed underlying rounds down, and protocol fees round up (`ceil_bps`), blocking deposit/redeem rounding loops.
+- **No user freeze:** `Redeem` stays unconditionally open even when `Settings.pause_protocol == True`.
+- **Principal protection:** `Harvest` strictly requires `yield_amount > 0` (`strategist` can add net yield, never extract principal).
+- **Hard on-chain fee bounds:** `vault_settings.ak` enforces `perf_fee_bps <= 3_000` (`30%`) and `exit_fee_bps <= 500` (`5%`) regardless of compromised governance keys.
+- **No min-ADA dust trap or double satisfaction:** Fees accumulate inside `accrued_fees` in the vault datum and flush via `ClaimFees` only when tagged with `InlineDatum(own_ref)`.
+- **No stake hijacking or script smuggling:** Continuing vault outputs must match `own_input.output.address` (keeping stake credentials intact), hold `0` `SHARE` tokens, and carry `reference_script == None`.
+
+**Verified test coverage:**
+- **On-chain (`just test-on-chain`):** **37 checks passed, 0 errors, 0 warnings** (`30` in `liquid_vault` + `7` in `giftcard`).
+- **Off-chain (`just test-off-chain`):** **20 unit tests passed** (`vault.test.ts`, `settings.test.ts`, `contract.test.ts`). Devnet integration suites (`vault.integration.test.ts`, `contract.integration.test.ts`) automatically execute against Yaci DevKit when `INDEXER_URL` is active and skip cleanly when offline on Windows.
+
+---
+
+## Competitive Positioning: Latte vs. SundaeSwap V4
+
+| Dimension | SundaeSwap V4 | Latte |
+|---|---|---|
+| **Scope** | DEX-native modular pools + curated managed vaults tied to Sundae's router & scooper flow | **DEX-agnostic, open ERC-4626–style vault layer** usable for any Cardano native asset |
+| **Underlying Support** | Sundae V4 pool reserves & liquidity modules | Native staked ADA (`lADA`), Minswap / Splash / WingRiders LP tokens, **and Sundae V4 LP tokens** |
+| **Governance & Treasury** | Protocol-specific configuration | Built natively on IOG **`ContractsLibrary`** (`Settings` reference UTxO + `Smart wallet` `SpendingLimit` & `FeeCap` treasury) |
+| **Role in Stack** | Competes for DEX-managed yield curation | Neutral vault wrapper that lending markets, treasuries, and wallets integrate once—or wrap on top of Sundae V4 pools |
+
+---
+
+## Business Model & Economics
+
+Proven **Yearn / Beefy** take-rate aligned with depositors and settled entirely on-chain:
+
+- **10% Performance Fee (`perf_fee_bps = 1_000`):** Charged strictly on newly harvested yield (`Harvest`)—Latte earns only when depositors earn.
+- **0.25% Exit Fee (`exit_fee_bps = 25`):** Charged on withdrawal (`Redeem`) to discourage mercenary deposit/withdraw farming around harvests.
+- **Zero-trust settlement:** Both fees accrue inside `VaultDatum.accrued_fees` and flush via permissionless `ClaimFees` straight into Latte's `ContractsLibrary` `Smart wallet` treasury (`SpendingLimit` + `FeeCap` enforced).
+
+| Illustrative Protocol TVL | Assumed Blended Gross APY | Annual Gross Yield | 10% Performance Fee Revenue |
+|---|---|---|---|
+| **5,000,000 ADA** | 5.0% | 250,000 ADA | **25,000 ADA / yr** (+ exit fees) |
+| **25,000,000 ADA** | 5.0% | 1,250,000 ADA | **125,000 ADA / yr** (+ exit fees) |
+| **100,000,000 ADA** | 5.0% | 5,000,000 ADA | **500,000 ADA / yr** (+ exit fees) |
+
+*Note: All live protocol figures today are from Cardano Preprod testnet deployments (`lADA` TVL `14.25 ADA`, `lLP` TVL `596 LP`); Latte has zero mainnet TVL yet. Mainnet launch requires an external audit of `liquid_vault.ak`, DEX-specific keeper adapters (Minswap / Sundae / Splash), and transitioning `Settings` / `Smart wallet` from single-key admin to an M-of-N multisig.*
+
+---
 
 ## Quick Start
 
-```bash
-just build    # Build all components (on-chain first, so the blueprint exists)
-just test     # Build the blueprint, then run every component's tests in order
-just clean    # Remove build artifacts
-```
-
-## Development
-
-`build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
-
-When a component provisions a local devnet, its `dev` writes the connection details into `.env` and the off-chain component connects to it automatically; with no local devnet it falls back to Demeter's Blockfrost-compatible API (needs `DEMETER_API_KEY`). You never wire this by hand — it follows the presence of `INDEXER_URL` in `.env`.
-
-## On-chain: Aiken
-
-The `on-chain/` directory contains the smart contract logic written in Aiken.
+### 1. Run the Live Preprod Web App (One Command)
 
 ```bash
-just build-on-chain
-just test-on-chain
+just frontend
 ```
 
-## Off-chain: MeshJS
+Opens the Vite React + MeshJS dashboard connected directly to Cardano Preprod via Vite's built-in `/koios-api` proxy (**no API key required**; includes optional Demeter / Blockfrost key switching, CIP-30 wallet connect for Deposit / Send Shares / Harvest / Redeem, 5-metric Vault Score, P&L share cards, ADA/USD toggle, and rate alerts).
 
-The `off-chain/` directory contains the transaction building and submission logic written in TypeScript.
+### 2. Build & Test Everything
 
 ```bash
-just build-off-chain
-just test-off-chain
+just build             # Compile Aiken validators + bundle blueprint into off-chain MeshJS SDK
+just test-on-chain     # Run all 37 Aiken unit, adversarial, and composability checks
+just test-off-chain    # Run all 20 MeshJS TypeScript SDK unit tests
+just build-frontend    # Typecheck and build the production Vite bundle
+just test-integration  # Run Yaci DevKit E2E integration tests (Docker + Linux/macOS/WSL)
 ```
 
-## contracts-library (beta)
+*(Note on Windows PowerShell: ensure Git Bash `sh` is on `PATH` when invoking `just` recipes.)*
 
-The gift card is gated by a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library): while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:
+### 3. Re-run Live Preprod Vault Flows (Funded Preprod Wallet)
+
+Configure `off-chain/.env.local` from `off-chain/.env.example`, then run:
 
 ```bash
-just -f off-chain/Justfile settings-init          # launch Settings (unpaused); saves settings.json
-just -f off-chain/Justfile create <name> <lovelace>
-just -f off-chain/Justfile pause                  # redeeming now fails
-just -f off-chain/Justfile unpause
-just -f off-chain/Justfile redeem <create-tx-hash>
+just -f off-chain/Justfile vault-info     # Show account addresses and ADA balances
+just -f off-chain/Justfile vault-prove    # Deploy Settings, Smart Wallet, lADA & lLP full round trips
+just -f off-chain/Justfile vault-compose  # Submit 1-tx atomic multi-vault deposit + foreign mint
 ```
 
-The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
+---
 
-## Devnet: Yaci DevKit
+## Repository Structure
 
-The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
-
-```bash
-just test-integration
 ```
-
-## Network
-
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](.env) — which every component reads at runtime. This project is generated for **preview**:
-
-```bash
-CARDANO_NETWORK=preview
+ibnada-labs/
+├── Justfile                  # Top-level build, test, integration, and frontend commands
+├── blueprint/plutus.json     # Compiled CIP-57 Plutus V3 blueprint
+├── deployments/preprod.json  # Live Preprod addresses, policy IDs, and all verified tx hashes
+├── docs/PITCH.pdf            # 8-slide hackathon pitch deck
+├── spec/liquid_vault.md      # Protocol math, lifecycle, and security specification
+├── on-chain/                 # Aiken validators (liquid_vault.ak, vault_settings.ak, giftcard.ak)
+├── off-chain/                # TypeScript + MeshJS + @contracts-library/meshjs SDK & CLI
+├── devnet/                   # Yaci DevKit local devnet runner
+└── frontend/                 # Vite + React 19 consumer DeFi web app
 ```
-To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
