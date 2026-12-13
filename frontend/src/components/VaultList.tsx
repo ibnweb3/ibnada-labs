@@ -69,7 +69,7 @@ export function VaultList({
           {(
             [
               { id: "all", label: "All" },
-              { id: "ada", label: "Staked ADA" },
+              { id: "ada", label: "ADA" },
               { id: "lp", label: "Liquid LP" },
               { id: "top_yield", label: "Top Yield" },
             ] as const

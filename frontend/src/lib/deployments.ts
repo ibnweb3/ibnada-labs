@@ -30,7 +30,7 @@ export const PREPROD_DEPLOYMENT = {
   vaults: [
     {
       id: "ada",
-      name: "Staked ADA Liquid Vault",
+      name: "ADA Liquid Vault",
       ticker: "lADA",
       underlyingSymbol: "ADA",
       underlyingDecimals: 6,

@@ -35,7 +35,7 @@ const HISTORICAL_PROOFS: ProofRow[] = [
   {
     txHash: PREPROD_DEPLOYMENT.adaTransactions.initTx,
     component: "lADA Vault",
-    action: "InitVault (staked script address)",
+    action: "InitVault (script address with a stake credential)",
     source: "Preprod Deploy",
   },
   {

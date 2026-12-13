@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserWallet } from "@meshsdk/core";
 
-import { formatBps, formatUnits, shortHash } from "../lib/format.js";
+import { formatUnits, shortHash } from "../lib/format.js";
 import type { CurrencyMode, PriceFeed } from "../lib/price.js";
 import type { ProviderKind, ProviderSettings } from "../lib/provider.js";
 
@@ -12,6 +12,7 @@ type WalletInfo = {
 };
 
 type Props = {
+  view: "home" | "app";
   paused: boolean | null;
   syncError: boolean;
   perfFeeBps: bigint | null;
@@ -29,13 +30,7 @@ type Props = {
 };
 
 export function Header({
-  paused,
-  syncError,
-  perfFeeBps,
-  exitFeeBps,
-  currency,
-  priceFeed,
-  onCurrencyChange,
+  view,
   providerSettings,
   onUpdateProvider,
   connectedAddress,
@@ -45,6 +40,7 @@ export function Header({
   onDisconnectWallet,
 }: Props) {
   const [openMenu, setOpenMenu] = useState<"provider" | "wallet" | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [availableWallets, setAvailableWallets] = useState<WalletInfo[]>([]);
   const [connecting, setConnecting] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
@@ -117,54 +113,42 @@ export function Header({
   };
 
   return (
-    <header className="header">
+    <header className={`header header-${view} ${mobileOpen ? "header-open" : ""}`}>
       <div className="brand-row">
-        <span className="brand-mark">
-          <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="7" fill="#171615" />
-            <path d="M8 11h12v7a6 6 0 0 1-12 0v-7zm12 2h2a2.5 2.5 0 0 1 0 5h-2v-5z" fill="#fafaf8" />
-            <path d="M10 8h8v1.8h-8z" fill="#d97706" />
+        <a className="brand-mark" href="#top" aria-label="Latte, back to top">
+          <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="#e7a36b" />
+            <path d="M8 11h12v7a6 6 0 0 1-12 0v-7zm12 2h2a2.5 2.5 0 0 1 0 5h-2v-5z" fill="#1a1210" />
+            <path d="M10 8h8v1.8h-8z" fill="#1a1210" />
           </svg>
           Latte
-        </span>
+        </a>
 
-        <span className="pill">Cardano Preprod</span>
+        {view === "app" && (
+          <a className="nav-back" href="#">
+            ← Home
+          </a>
+        )}
 
-        {paused === null ? (
-          <span className={`pill ${syncError ? "pill-paused" : ""}`}>
-            {syncError ? "RPC Unavailable" : "Syncing Settings…"}
-          </span>
-        ) : paused ? (
-          <span className="pill pill-paused">
-            <span className="pill-dot" />
-            Deposits Paused · Redeems Open
-          </span>
-        ) : (
-          <span className="pill pill-live tabular">
-            <span className="pill-dot" />
-            Live · {formatBps(perfFeeBps ?? 0n)} perf / {formatBps(exitFeeBps ?? 0n)} exit
-          </span>
+        {view === "app" && (
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-expanded={mobileOpen}
+          aria-controls="header-controls"
+          onClick={() => setMobileOpen((o) => !o)}
+        >
+          {mobileOpen ? "Close" : "Wallet"}
+        </button>
         )}
       </div>
 
-      <div className="header-controls" ref={controlsRef}>
-        <div className="currency-toggle" role="group" aria-label="Display currency">
-          <button
-            type="button"
-            className={`currency-btn ${currency === "ADA" ? "currency-btn-active" : ""}`}
-            onClick={() => onCurrencyChange("ADA")}
-          >
-            ADA
-          </button>
-          <button
-            type="button"
-            className={`currency-btn tabular ${currency === "USD" ? "currency-btn-active" : ""}`}
-            onClick={() => onCurrencyChange("USD")}
-          >
-            {priceFeed ? `USD ($${priceFeed.usdPerAda.toFixed(3)})` : "USD (N/A)"}
-          </button>
-        </div>
-
+      {view === "home" ? (
+        <a className="btn btn-accent" href="#app">
+          Launch Latte
+        </a>
+      ) : (
+      <div className="header-controls" id="header-controls" ref={controlsRef}>
         <div className="popover-anchor">
           <button
             type="button"
@@ -328,6 +312,7 @@ export function Header({
           )}
         </div>
       </div>
+      )}
     </header>
   );
 }

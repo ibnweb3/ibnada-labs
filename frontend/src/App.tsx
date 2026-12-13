@@ -4,6 +4,8 @@ import { BrowserWallet, deserializeAddress } from "@meshsdk/core";
 import { ActivityTable } from "./components/ActivityTable.js";
 import { AnalyticsPanel } from "./components/AnalyticsPanel.js";
 import { Header } from "./components/Header.js";
+import { Features, Footer, Hero, Replay } from "./components/Landing.js";
+import { SimpleVault } from "./components/SimpleVault.js";
 import { type SessionTx, VaultActions } from "./components/VaultActions.js";
 import { VaultList } from "./components/VaultList.js";
 import {
@@ -13,12 +15,9 @@ import {
   type TriggeredAlert,
   type VaultAlertRule,
 } from "./lib/analytics.js";
-import { cardanoscanAddress, PREPROD_DEPLOYMENT } from "./lib/deployments.js";
-import { formatBps, formatSharePrice, formatUnits, shortHash } from "./lib/format.js";
 import {
   type CurrencyMode,
   fetchAdaUsdPrice,
-  formatAdaOrUsd,
   type PriceFeed,
 } from "./lib/price.js";
 import {
@@ -44,6 +43,19 @@ export function App() {
       };
     }
   }, [providerSettings]);
+
+  const [view, setView] = useState<"home" | "app">(() =>
+    window.location.hash === "#app" ? "app" : "home",
+  );
+  useEffect(() => {
+    const onHash = () => {
+      setView(window.location.hash === "#app" ? "app" : "home");
+      window.scrollTo({ top: 0 });
+    };
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const [snapshot, setSnapshot] = useState<ProtocolSnapshot | null>(null);
   const prevSnapshotRef = useRef<ProtocolSnapshot | null>(null);
@@ -200,13 +212,12 @@ export function App() {
     saveAlertRules(updated);
   };
 
-  const adaVault = snapshot?.vaults.ada ?? null;
-  const lpVault = snapshot?.vaults.lp ?? null;
   const selectedVault = snapshot ? snapshot.vaults[selectedVaultId] : null;
 
   return (
-    <div className="page">
+    <div className="page" id="top">
       <Header
+        view={view}
         paused={snapshot?.settings.paused ?? null}
         syncError={fetchError !== null}
         perfFeeBps={snapshot?.settings.perfFeeBps ?? null}
@@ -223,189 +234,101 @@ export function App() {
         onDisconnectWallet={handleDisconnectWallet}
       />
 
-      <section className="hero">
-        <div>
-          <h1>Liquid Yield &amp; LP Vaults on Cardano</h1>
-          <p>
-            Deposit ADA or native DEX LP tokens to mint transferable share tokens (
-            <span className="mono">lADA</span> / <span className="mono">lLP</span>) whose value
-            compounds as yield is harvested, gated by{" "}
-            <span className="mono">ContractsLibrary Settings</span> and a policy-bounded{" "}
-            <span className="mono">Smart Wallet</span> treasury.
-          </p>
-        </div>
-        <button type="button" className="btn" onClick={() => void refreshChain()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh Chain State"}
-        </button>
-      </section>
-
-      <section className="how-strip" aria-label="How Latte works">
-        <div className="how-step">
-          <span className="how-num tabular">1</span>
-          <div>
-            <strong>Deposit ADA or LP</strong>
-            <span>Assets lock in a staked eUTxO vault with anti-inflation share accounting.</span>
-          </div>
-        </div>
-        <div className="how-step">
-          <span className="how-num tabular">2</span>
-          <div>
-            <strong>Hold Liquid Shares</strong>
-            <span>Receive transferable lADA or lLP tokens that stay spendable anywhere.</span>
-          </div>
-        </div>
-        <div className="how-step">
-          <span className="how-num tabular">3</span>
-          <div>
-            <strong>Compound &amp; Withdraw</strong>
-            <span>Harvested yield lifts the share rate; withdrawals remain open even if paused.</span>
-          </div>
-        </div>
-      </section>
-
-      {fetchError && (
-        <div className="banner banner-error" role="alert">
-          <span>
-            Preprod RPC error: {fetchError}. Switch provider or supply a Demeter/Blockfrost key via
-            the Provider button.
-          </span>
-          <button type="button" className="btn btn-sm" onClick={() => void refreshChain()}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {triggeredAlerts.length > 0 && (
-        <div className="banner banner-success" role="status">
-          <span>
-            <strong>Alert:</strong> {triggeredAlerts[0]!.message}
-          </span>
-          <span className="mono" style={{ fontSize: 12 }}>
-            {triggeredAlerts[0]!.timestamp}
-          </span>
-        </div>
-      )}
-
-      <section className="kpi-grid tabular" aria-label="Protocol summary">
-        <div className="card">
-          <div className="kpi-label">lADA Vault TVL</div>
-          <div className="kpi-value">
-            {adaVault ? formatAdaOrUsd(adaVault.datum.accountedAssets, currency, priceFeed) : "—"}
-          </div>
-          <div className="kpi-sub">
-            {adaVault
-              ? `1 lADA = ${formatSharePrice(adaVault.sharePriceScaled)} ADA`
-              : fetchError
-                ? "Unavailable"
-                : "Reading preprod…"}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label">lLP Vault TVL</div>
-          <div className="kpi-value">
-            {lpVault ? `${formatUnits(lpVault.datum.accountedAssets, 0)} LP` : "—"}
-          </div>
-          <div className="kpi-sub">
-            {lpVault
-              ? `1 lLP = ${formatSharePrice(lpVault.sharePriceScaled)} LP`
-              : fetchError
-                ? "Unavailable"
-                : "Reading preprod…"}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label">Protocol Fee Schedule</div>
-          <div className="kpi-value">
-            {snapshot
-              ? `${formatBps(snapshot.settings.perfFeeBps)} perf / ${formatBps(snapshot.settings.exitFeeBps)} exit`
-              : "—"}
-          </div>
-          <div className="kpi-sub">
-            {snapshot ? (
-              <>
-                Treasury:{" "}
-                <a href={cardanoscanAddress(snapshot.settings.treasury)} target="_blank" rel="noreferrer" className="mono">
-                  {shortHash(snapshot.settings.treasury, 8, 5)} ↗
-                </a>
-              </>
-            ) : (
-              "ContractsLibrary Settings"
-            )}
-          </div>
-        </div>
-
-        <div className="card">
-          <div className="kpi-label">Smart Wallet Reserve</div>
-          <div className="kpi-value">
-            {snapshot ? formatAdaOrUsd(snapshot.smartWalletLovelace, currency, priceFeed) : "—"}
-          </div>
-          <div className="kpi-sub">
-            <a
-              href={cardanoscanAddress(PREPROD_DEPLOYMENT.smartWalletTreasury.address)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              SpendingLimit + FeeCap ↗
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {snapshot && selectedVault && provider.instance ? (
+      {view === "home" ? (
         <>
-          <section className="workspace">
-            <VaultList
-              vaults={[snapshot.vaults.ada, snapshot.vaults.lp]}
-              snapshot={snapshot}
-              currency={currency}
-              priceFeed={priceFeed}
-              selectedId={selectedVaultId}
-              onSelect={setSelectedVaultId}
-            />
-            <VaultActions
-              vault={selectedVault}
-              provider={provider.instance}
-              snapshotPaused={snapshot.settings.paused}
-              perfFeeBps={snapshot.settings.perfFeeBps}
-              exitFeeBps={snapshot.settings.exitFeeBps}
-              treasuryAddress={snapshot.settings.treasury}
-              settingsUtxo={snapshot.settingsUtxo}
-              wallet={wallet}
-              walletPkh={walletPkh}
-              walletBalances={walletBalances}
-              onTxSubmitted={handleTxSubmitted}
-            />
-          </section>
-
-          <AnalyticsPanel
-            snapshot={snapshot}
-            selectedVault={selectedVault}
-            currency={currency}
-            priceFeed={priceFeed}
-            walletBalances={walletBalances}
-            walletConnected={wallet !== null}
-            alertRules={alertRules}
-            triggeredAlerts={triggeredAlerts}
-            browserAlertsEnabled={browserAlertsEnabled}
-            onToggleBrowserAlerts={handleToggleBrowserAlerts}
-            onAddAlertRule={handleAddAlertRule}
-            onToggleAlertRule={handleToggleAlertRule}
-            onDeleteAlertRule={handleDeleteAlertRule}
-          />
+          <Hero snapshot={snapshot} />
+          <Replay />
+          <Features />
         </>
       ) : (
-        <section className="card" style={{ marginBottom: 26 }}>
-          <p style={{ margin: 0, color: "var(--ink-muted)" }}>
-            {loading
-              ? "Loading live UTxO state for VaultProtocolSettings, lADA, and lLP from Cardano Preprod…"
-              : "Live preprod vault state could not be loaded yet. Click Retry above or configure a Preprod API key."}
-          </p>
-        </section>
-      )}
+        <>
+          {fetchError && (
+            <div className="banner banner-error" role="alert">
+              <span>Could not read the vaults from Cardano right now.</span>
+              <button type="button" className="btn btn-sm" onClick={() => void refreshChain()}>
+                Try again
+              </button>
+            </div>
+          )}
 
-      <ActivityTable sessionTxs={sessionTxs} />
+          {snapshot && selectedVault && provider.instance ? (
+            <>
+              <section className="sv-wrap">
+                <SimpleVault
+                  vaults={[snapshot.vaults.ada, snapshot.vaults.lp]}
+                  selectedId={selectedVaultId}
+                  onSelect={setSelectedVaultId}
+                  provider={provider.instance}
+                  paused={snapshot.settings.paused}
+                  exitFeeBps={snapshot.settings.exitFeeBps}
+                  settingsUtxo={snapshot.settingsUtxo}
+                  wallet={wallet}
+                  walletBalances={walletBalances}
+                  onConnectWallet={handleConnectWallet}
+                  onTxSubmitted={handleTxSubmitted}
+                />
+              </section>
+
+              <div className="sv-more">
+                <details className="more">
+                  <summary>Vault details</summary>
+                  <VaultList
+                    vaults={[snapshot.vaults.ada, snapshot.vaults.lp]}
+                    snapshot={snapshot}
+                    currency={currency}
+                    priceFeed={priceFeed}
+                    selectedId={selectedVaultId}
+                    onSelect={setSelectedVaultId}
+                  />
+                </details>
+                <details className="more">
+                  <summary>Advanced: send shares, strategist harvest</summary>
+                  <VaultActions
+                    vault={selectedVault}
+                    provider={provider.instance}
+                    snapshotPaused={snapshot.settings.paused}
+                    perfFeeBps={snapshot.settings.perfFeeBps}
+                    exitFeeBps={snapshot.settings.exitFeeBps}
+                    treasuryAddress={snapshot.settings.treasury}
+                    settingsUtxo={snapshot.settingsUtxo}
+                    wallet={wallet}
+                    walletPkh={walletPkh}
+                    walletBalances={walletBalances}
+                    onTxSubmitted={handleTxSubmitted}
+                  />
+                </details>
+                <details className="more">
+                  <summary>Analytics and alerts</summary>
+                  <AnalyticsPanel
+                    snapshot={snapshot}
+                    selectedVault={selectedVault}
+                    currency={currency}
+                    priceFeed={priceFeed}
+                    walletBalances={walletBalances}
+                    walletConnected={wallet !== null}
+                    alertRules={alertRules}
+                    triggeredAlerts={triggeredAlerts}
+                    browserAlertsEnabled={browserAlertsEnabled}
+                    onToggleBrowserAlerts={handleToggleBrowserAlerts}
+                    onAddAlertRule={handleAddAlertRule}
+                    onToggleAlertRule={handleToggleAlertRule}
+                    onDeleteAlertRule={handleDeleteAlertRule}
+                  />
+                </details>
+                <details className="more" id="proof">
+                  <summary>Every transaction on chain</summary>
+                  <ActivityTable sessionTxs={sessionTxs} />
+                </details>
+              </div>
+            </>
+          ) : (
+            <section className="sv-wrap">
+              <div className="sv sv-loading">{loading || !fetchError ? "Loading the vaults…" : "Vaults could not load."}</div>
+            </section>
+          )}
+        </>
+      )}
+      <Footer />
     </div>
   );
 }

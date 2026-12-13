@@ -427,7 +427,7 @@ export function AnalyticsPanel({
                   value={alertVaultId}
                   onChange={(e) => setAlertVaultId(e.target.value as "ada" | "lp")}
                 >
-                  <option value="ada">Staked ADA Liquid Vault (lADA)</option>
+                  <option value="ada">ADA Liquid Vault (lADA)</option>
                   <option value="lp">MIN/ADA-USDC Liquid LP Vault (lLP)</option>
                 </select>
               </div>
