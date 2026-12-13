@@ -82,14 +82,11 @@ export function createChainProvider(settings: ProviderSettings): ChainProvider {
     }
     return new BlockfrostProvider(key);
   }
-  // Route local dev/preview browser traffic through Vite's same-origin proxy
-  // so Koios Preprod never triggers browser CORS blocks.
-  if (
-    typeof window !== "undefined" &&
-    (import.meta.env.DEV ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname === "localhost")
-  ) {
+  // Route browser traffic through a same-origin /koios-api proxy so Koios
+  // Preprod never triggers CORS blocks: Vite serves it locally
+  // (vite.config.ts), a Pages Function serves it when hosted
+  // (functions/koios-api).
+  if (typeof window !== "undefined") {
     const proxyBase = `${window.location.origin}/koios-api`;
     return key
       ? new (KoiosProvider as unknown as new (baseUrl: string, token: string) => KoiosProvider)(
