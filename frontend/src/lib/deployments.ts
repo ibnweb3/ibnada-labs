@@ -25,7 +25,9 @@ export const PREPROD_DEPLOYMENT = {
   settings: lv.settings,
   smartWalletTreasury: lv.smartWalletTreasury,
   adaTransactions: lv.adaVault.transactions,
+  adaSharePriceAfterHarvestScaled: BigInt(lv.adaVault.sharePriceAfterHarvestScaled),
   lpTransactions: lv.lpVault.transactions,
+  lpSharePriceAfterHarvestScaled: BigInt(lv.lpVault.sharePriceAfterHarvestScaled),
   composableZap: lv.composableZap,
   vaults: [
     {

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   type BrowserWallet,
   deserializeAddress,
@@ -8,21 +8,24 @@ import {
 import {
   ceilBps,
   claimFeesParts,
-  depositVaultParts,
   harvestVaultParts,
   liquidVaultScript,
-  previewDeposit,
-  previewRedeem,
-  redeemVaultParts,
   sharePriceScaled,
   transferSharesParts,
 } from "ibnada-labs-off-chain";
 
 import { cardanoscanTx, PREPROD_DEPLOYMENT } from "../lib/deployments.js";
-import { formatBps, formatSharePrice, formatUnits, parseUnits, shortHash } from "../lib/format.js";
+import {
+  formatBps,
+  formatError,
+  formatSharePrice,
+  formatUnits,
+  parseUnits,
+  shortHash,
+} from "../lib/format.js";
 import type { ChainProvider, LiveVaultState } from "../lib/provider.js";
 
-type Tab = "deposit" | "transfer" | "harvest" | "redeem";
+type Tab = "transfer" | "harvest";
 
 export type SessionTx = {
   txHash: string;
@@ -35,9 +38,7 @@ export type SessionTx = {
 type Props = {
   vault: LiveVaultState;
   provider: ChainProvider;
-  snapshotPaused: boolean;
   perfFeeBps: bigint;
-  exitFeeBps: bigint;
   treasuryAddress: string;
   settingsUtxo: LiveVaultState["utxo"];
   wallet: BrowserWallet | null;
@@ -49,9 +50,7 @@ type Props = {
 export function VaultActions({
   vault,
   provider,
-  snapshotPaused,
   perfFeeBps,
-  exitFeeBps,
   treasuryAddress,
   settingsUtxo,
   wallet,
@@ -59,7 +58,7 @@ export function VaultActions({
   walletBalances,
   onTxSubmitted,
 }: Props) {
-  const [tab, setTab] = useState<Tab>("deposit");
+  const [tab, setTab] = useState<Tab>("transfer");
   const [amountInput, setAmountInput] = useState("");
   const [recipientInput, setRecipientInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -69,6 +68,13 @@ export function VaultActions({
   const amountId = useId();
   const recipientId = useId();
   const d = vault.descriptor;
+
+  useEffect(() => {
+    setAmountInput("");
+    setRecipientInput("");
+    setErrorMsg(null);
+    setLastTx(null);
+  }, [d.id]);
 
   const underlyingKey = d.underlyingPolicy
     ? d.underlyingPolicy + d.underlyingAsset
@@ -103,10 +109,10 @@ export function VaultActions({
   const runTx = async (
     actionLabel: string,
     detail: string,
-    buildParts: () => ReturnType<typeof depositVaultParts>,
+    buildParts: () => ReturnType<typeof transferSharesParts>,
   ) => {
     if (!wallet) {
-      setErrorMsg("Connect a Preprod CIP-30 wallet first.");
+      setErrorMsg("Connect a Preprod CIP-30 wallet in the header first.");
       return;
     }
     setSubmitting(true);
@@ -129,34 +135,10 @@ export function VaultActions({
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatError(err, "tx"));
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleDeposit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (snapshotPaused) {
-      setErrorMsg("Deposits are currently paused in ContractsLibrary Settings.");
-      return;
-    }
-    if (!parsedUnderlying || parsedUnderlying <= 0n) {
-      setErrorMsg(`Enter a valid ${d.underlyingSymbol} amount.`);
-      return;
-    }
-    await runTx(
-      "Deposit",
-      `${formatUnits(parsedUnderlying, d.underlyingDecimals)} ${d.underlyingSymbol}`,
-      () =>
-        depositVaultParts({
-          script,
-          vaultUtxo: vault.utxo,
-          datum: vault.datum,
-          settingsUtxo,
-          amount: parsedUnderlying,
-        }),
-    );
   };
 
   const handleTransfer = async (e: React.FormEvent) => {
@@ -165,18 +147,29 @@ export function VaultActions({
       setErrorMsg(`Enter a valid ${d.ticker} amount.`);
       return;
     }
-    if (!recipientInput.trim().startsWith("addr_test1")) {
+    if (wallet && parsedShares > walletShares) {
+      setErrorMsg(`You only have ${formatUnits(walletShares, d.shareDecimals)} ${d.ticker}.`);
+      return;
+    }
+    const trimmed = recipientInput.trim();
+    if (!trimmed.startsWith("addr_test1")) {
       setErrorMsg("Enter a valid Cardano Preprod address (addr_test1…).");
+      return;
+    }
+    try {
+      deserializeAddress(trimmed);
+    } catch {
+      setErrorMsg("Recipient address could not be decoded as a valid Cardano Preprod address.");
       return;
     }
     await runTx(
       "Transfer",
-      `${formatUnits(parsedShares, d.shareDecimals)} ${d.ticker} → ${shortHash(recipientInput.trim(), 10, 6)}`,
+      `${formatUnits(parsedShares, d.shareDecimals)} ${d.ticker} → ${shortHash(trimmed, 10, 6)}`,
       () =>
         transferSharesParts({
           shareUnit: d.shareUnit,
           quantity: parsedShares,
-          recipientAddress: recipientInput.trim(),
+          recipientAddress: trimmed,
         }),
     );
   };
@@ -193,6 +186,12 @@ export function VaultActions({
       );
       return;
     }
+    if (wallet && parsedUnderlying > walletUnderlying) {
+      setErrorMsg(
+        `You only have ${formatUnits(walletUnderlying, d.underlyingDecimals)} ${d.underlyingSymbol}.`,
+      );
+      return;
+    }
     await runTx(
       "Harvest",
       `+${formatUnits(parsedUnderlying, d.underlyingDecimals)} ${d.underlyingSymbol} yield`,
@@ -204,27 +203,6 @@ export function VaultActions({
           settingsUtxo,
           perfFeeBps,
           yieldAmount: parsedUnderlying,
-        }),
-    );
-  };
-
-  const handleRedeem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!parsedShares || parsedShares <= 0n || parsedShares > vault.datum.totalShares) {
-      setErrorMsg(`Enter a valid ${d.ticker} share amount.`);
-      return;
-    }
-    await runTx(
-      "Redeem",
-      `${formatUnits(parsedShares, d.shareDecimals)} ${d.ticker}`,
-      () =>
-        redeemVaultParts({
-          script,
-          vaultUtxo: vault.utxo,
-          datum: vault.datum,
-          settingsUtxo,
-          exitFeeBps,
-          shares: parsedShares,
         }),
     );
   };
@@ -248,19 +226,6 @@ export function VaultActions({
     );
   };
 
-  // Previews
-  const depositSharesOut =
-    parsedUnderlying && parsedUnderlying > 0n
-      ? previewDeposit(parsedUnderlying, vault.datum.accountedAssets, vault.datum.totalShares)
-      : 0n;
-
-  const redeemGross =
-    parsedShares && parsedShares > 0n && parsedShares <= vault.datum.totalShares
-      ? previewRedeem(parsedShares, vault.datum.accountedAssets, vault.datum.totalShares)
-      : 0n;
-  const redeemFee = ceilBps(redeemGross, exitFeeBps);
-  const redeemNet = redeemGross - redeemFee;
-
   const harvestFee =
     parsedUnderlying && parsedUnderlying > 0n ? ceilBps(parsedUnderlying, perfFeeBps) : 0n;
   const harvestNet =
@@ -273,14 +238,14 @@ export function VaultActions({
   return (
     <div className="card">
       <div className="section-head" style={{ marginBottom: 12 }}>
-        <h2>Interact with {d.ticker}</h2>
+        <h2>{d.ticker} Advanced Actions</h2>
         <span className="mono" style={{ fontSize: 12, color: "var(--ink-subtle)" }}>
           {d.name}
         </span>
       </div>
 
-      <div className="tabs" role="tablist" aria-label="Vault actions">
-        {(["deposit", "transfer", "harvest", "redeem"] as const).map((t) => (
+      <div className="tabs tabs-2" role="tablist" aria-label="Advanced vault actions">
+        {(["transfer", "harvest"] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -289,14 +254,12 @@ export function VaultActions({
             className={`tab-btn ${tab === t ? "tab-btn-active" : ""}`}
             onClick={() => {
               setTab(t);
+              setAmountInput("");
               setErrorMsg(null);
               setLastTx(null);
             }}
           >
-            {t === "deposit" && "Deposit"}
-            {t === "transfer" && "Send Shares"}
-            {t === "harvest" && "Compound Yield"}
-            {t === "redeem" && "Withdraw"}
+            {t === "transfer" ? "Send Shares" : "Harvest & Claim Fees"}
           </button>
         ))}
       </div>
@@ -316,7 +279,7 @@ export function VaultActions({
 
       {errorMsg && (
         <div className="banner banner-error" role="alert">
-          <span style={{ wordBreak: "break-word" }}>{errorMsg}</span>
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -324,88 +287,24 @@ export function VaultActions({
         <div className="banner banner-success" role="status">
           <span>
             Submitted{" "}
-            <a href={cardanoscanTx(lastTx)} target="_blank" rel="noreferrer" className="mono">
+            <a
+              href={cardanoscanTx(lastTx)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mono"
+            >
               {shortHash(lastTx, 10, 8)} ↗
             </a>{" "}
-            (updates after preprod block confirmation)
+            (updates after Preprod block confirmation)
           </span>
         </div>
-      )}
-
-      {tab === "deposit" && (
-        <form onSubmit={handleDeposit}>
-          {snapshotPaused && (
-            <div className="note-box" style={{ borderColor: "#fecaca", color: "var(--red)" }}>
-              Deposits are paused by ContractsLibrary Settings. Switch to Redeem to withdraw anytime.
-            </div>
-          )}
-          <div className="field">
-            <div className="field-head">
-              <label htmlFor={amountId}>Deposit {d.underlyingSymbol}</label>
-              {wallet && walletUnderlying > 0n && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() =>
-                    setAmountInput(
-                      formatUnits(
-                        d.id === "ada" && walletUnderlying > 3_000_000n
-                          ? walletUnderlying - 3_000_000n
-                          : walletUnderlying,
-                        d.underlyingDecimals,
-                      ).replace(/,/g, ""),
-                    )
-                  }
-                >
-                  Max
-                </button>
-              )}
-            </div>
-            <div className="input-wrap">
-              <input
-                id={amountId}
-                className="input input-with-unit tabular"
-                type="text"
-                inputMode="decimal"
-                spellCheck={false}
-                autoComplete="off"
-                placeholder={d.underlyingDecimals > 0 ? "10.0" : "100"}
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                required
-              />
-              <label htmlFor={amountId} className="input-unit">
-                {d.underlyingSymbol}
-              </label>
-            </div>
-          </div>
-
-          <div className="preview-box tabular">
-            <div className="preview-row">
-              <span>You receive (liquid {d.ticker})</span>
-              <strong>
-                {formatUnits(depositSharesOut, d.shareDecimals)} {d.ticker}
-              </strong>
-            </div>
-            <div className="preview-row">
-              <span>Current share rate</span>
-              <span>
-                1 {d.ticker} = {formatSharePrice(vault.sharePriceScaled)} {d.underlyingSymbol}
-              </span>
-            </div>
-          </div>
-
-          <button type="submit" className="btn btn-accent" style={{ width: "100%" }} disabled={submitting}>
-            {submitting ? "Building & Signing…" : `Deposit ${d.underlyingSymbol} for ${d.ticker}`}
-          </button>
-        </form>
       )}
 
       {tab === "transfer" && (
         <form onSubmit={handleTransfer}>
           <div className="note-box">
             {d.ticker} is a standard Cardano native asset. Send it to any wallet or protocol while your
-            deposited {d.underlyingSymbol} stays inside the vault earning yield.
+            deposited {d.underlyingSymbol} stays inside the vault.
           </div>
           <div className="field">
             <div className="field-head">
@@ -432,7 +331,10 @@ export function VaultActions({
                 autoComplete="off"
                 placeholder="5.0"
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  setErrorMsg(null);
+                }}
                 required
               />
               <label htmlFor={amountId} className="input-unit">
@@ -453,7 +355,10 @@ export function VaultActions({
               autoComplete="off"
               placeholder="addr_test1…"
               value={recipientInput}
-              onChange={(e) => setRecipientInput(e.target.value)}
+              onChange={(e) => {
+                setRecipientInput(e.target.value);
+                setErrorMsg(null);
+              }}
               required
             />
           </div>
@@ -474,7 +379,7 @@ export function VaultActions({
                 ? isStrategist
                   ? " (connected wallet matches strategist)."
                   : " (connected wallet is not strategist; validator rejects unauthorized harvests)."
-                : "."}
+                : " (connect the strategist wallet to harvest)."}
             </div>
             <div className="field">
               <div className="field-head">
@@ -490,7 +395,10 @@ export function VaultActions({
                   autoComplete="off"
                   placeholder={d.underlyingDecimals > 0 ? "2.0" : "50"}
                   value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
+                  onChange={(e) => {
+                    setAmountInput(e.target.value);
+                    setErrorMsg(null);
+                  }}
                   required
                 />
                 <label htmlFor={amountId} className="input-unit">
@@ -513,19 +421,33 @@ export function VaultActions({
                 </strong>
               </div>
               <div className="preview-row">
-                <span>New share price</span>
+                <span>Projected share price</span>
                 <span>
                   1 {d.ticker} = {formatSharePrice(postHarvestPrice)} {d.underlyingSymbol}
                 </span>
               </div>
             </div>
 
-            <button type="submit" className="btn btn-primary" style={{ width: "100%" }} disabled={submitting}>
-              {submitting ? "Building & Signing…" : `Harvest & Compound ${d.underlyingSymbol}`}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ width: "100%" }}
+              disabled={submitting || (wallet !== null && !isStrategist)}
+            >
+              {submitting
+                ? "Building & Signing…"
+                : wallet && !isStrategist
+                  ? "Strategist Wallet Required"
+                  : `Harvest & Compound ${d.underlyingSymbol}`}
             </button>
           </form>
 
           <hr className="divider" />
+
+          <div className="note-box">
+            <strong>ClaimFees</strong> is permissionless: anyone can sweep accrued fees directly to
+            the on-chain Settings treasury.
+          </div>
 
           <div className="preview-box tabular" style={{ marginBottom: 10 }}>
             <div className="preview-row">
@@ -544,79 +466,14 @@ export function VaultActions({
             type="button"
             className="btn"
             style={{ width: "100%" }}
-            disabled={submitting}
-            onClick={handleClaimFees}
+            disabled={submitting || vault.datum.accruedFees <= 0n}
+            onClick={() => void handleClaimFees()}
           >
-            Claim Accrued Fees to Treasury
+            {vault.datum.accruedFees <= 0n
+              ? "No Accrued Fees to Claim"
+              : "Claim Accrued Fees to Treasury"}
           </button>
         </div>
-      )}
-
-      {tab === "redeem" && (
-        <form onSubmit={handleRedeem}>
-          <div className="note-box">
-            Redemptions burn your {d.ticker} and release principal + harvested yield. Always open even
-            when protocol deposits are paused.
-          </div>
-          <div className="field">
-            <div className="field-head">
-              <label htmlFor={amountId}>Shares to Burn ({d.ticker})</label>
-              {wallet && walletShares > 0n && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() =>
-                    setAmountInput(formatUnits(walletShares, d.shareDecimals, d.shareDecimals).replace(/,/g, ""))
-                  }
-                >
-                  Max
-                </button>
-              )}
-            </div>
-            <div className="input-wrap">
-              <input
-                id={amountId}
-                className="input input-with-unit tabular"
-                type="text"
-                inputMode="decimal"
-                spellCheck={false}
-                autoComplete="off"
-                placeholder="5.0"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                required
-              />
-              <label htmlFor={amountId} className="input-unit">
-                {d.ticker}
-              </label>
-            </div>
-          </div>
-
-          <div className="preview-box tabular">
-            <div className="preview-row">
-              <span>Gross value</span>
-              <span>
-                {formatUnits(redeemGross, d.underlyingDecimals)} {d.underlyingSymbol}
-              </span>
-            </div>
-            <div className="preview-row">
-              <span>Exit fee ({formatBps(exitFeeBps)})</span>
-              <span>
-                -{formatUnits(redeemFee, d.underlyingDecimals)} {d.underlyingSymbol}
-              </span>
-            </div>
-            <div className="preview-row">
-              <span>Net payout to your wallet</span>
-              <strong>
-                {formatUnits(redeemNet, d.underlyingDecimals)} {d.underlyingSymbol}
-              </strong>
-            </div>
-          </div>
-
-          <button type="submit" className="btn btn-accent" style={{ width: "100%" }} disabled={submitting}>
-            {submitting ? "Building & Signing…" : `Redeem ${d.ticker} for ${d.underlyingSymbol}`}
-          </button>
-        </form>
       )}
     </div>
   );

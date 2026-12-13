@@ -1,25 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserWallet, deserializeAddress } from "@meshsdk/core";
 
-import { ActivityTable } from "./components/ActivityTable.js";
+import { ActivityTable, HISTORICAL_PROOFS } from "./components/ActivityTable.js";
 import { AnalyticsPanel } from "./components/AnalyticsPanel.js";
 import { Header } from "./components/Header.js";
 import { Features, Footer, Hero, Replay } from "./components/Landing.js";
 import { SimpleVault } from "./components/SimpleVault.js";
 import { type SessionTx, VaultActions } from "./components/VaultActions.js";
 import { VaultList } from "./components/VaultList.js";
-import {
-  evaluateAlerts,
-  loadAlertRules,
-  saveAlertRules,
-  type TriggeredAlert,
-  type VaultAlertRule,
-} from "./lib/analytics.js";
-import {
-  type CurrencyMode,
-  fetchAdaUsdPrice,
-  type PriceFeed,
-} from "./lib/price.js";
+import { formatError } from "./lib/format.js";
 import {
   createChainProvider,
   fetchProtocolSnapshot,
@@ -28,6 +17,10 @@ import {
   type ProviderSettings,
   saveProviderSettings,
 } from "./lib/provider.js";
+
+function viewFromHash(hash: string): "home" | "app" {
+  return hash === "#app" ? "app" : "home";
+}
 
 export function App() {
   const [providerSettings, setProviderSettings] = useState<ProviderSettings>(() =>
@@ -39,18 +32,24 @@ export function App() {
     } catch (err) {
       return {
         instance: null,
-        error: err instanceof Error ? err.message : String(err),
+        error: formatError(err, "rpc"),
       };
     }
   }, [providerSettings]);
 
-  const [view, setView] = useState<"home" | "app">(() =>
-    window.location.hash === "#app" ? "app" : "home",
-  );
+  const [view, setView] = useState<"home" | "app">(() => viewFromHash(window.location.hash));
+  const prevViewRef = useRef<"home" | "app">(view);
+
   useEffect(() => {
     const onHash = () => {
-      setView(window.location.hash === "#app" ? "app" : "home");
-      window.scrollTo({ top: 0 });
+      const hash = window.location.hash;
+      const next = viewFromHash(hash);
+      const changedView = next !== prevViewRef.current;
+      prevViewRef.current = next;
+      setView(next);
+      if (changedView || hash === "" || hash === "#" || hash === "#top") {
+        window.scrollTo({ top: 0 });
+      }
     };
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
     window.addEventListener("hashchange", onHash);
@@ -58,24 +57,10 @@ export function App() {
   }, []);
 
   const [snapshot, setSnapshot] = useState<ProtocolSnapshot | null>(null);
-  const prevSnapshotRef = useRef<ProtocolSnapshot | null>(null);
-  const [currency, setCurrency] = useState<CurrencyMode>("ADA");
-  const [priceFeed, setPriceFeed] = useState<PriceFeed | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [selectedVaultId, setSelectedVaultId] = useState<"ada" | "lp">("ada");
   const [sessionTxs, setSessionTxs] = useState<SessionTx[]>([]);
-
-  const [alertRules, setAlertRules] = useState<VaultAlertRule[]>(() => loadAlertRules());
-  const alertRulesRef = useRef(alertRules);
-  alertRulesRef.current = alertRules;
-
-  const [triggeredAlerts, setTriggeredAlerts] = useState<TriggeredAlert[]>([]);
-  const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState(
-    () => typeof Notification !== "undefined" && Notification.permission === "granted",
-  );
-  const browserAlertsRef = useRef(browserAlertsEnabled);
-  browserAlertsRef.current = browserAlertsEnabled;
 
   const [wallet, setWallet] = useState<BrowserWallet | null>(null);
   const [walletName, setWalletName] = useState<string | null>(null);
@@ -83,56 +68,59 @@ export function App() {
   const [walletPkh, setWalletPkh] = useState<string | null>(null);
   const [walletBalances, setWalletBalances] = useState<Record<string, bigint>>({});
 
+  const fetchSeqRef = useRef(0);
+  const walletRef = useRef<BrowserWallet | null>(null);
+  walletRef.current = wallet;
+  const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of timersRef.current) window.clearTimeout(id);
+      timersRef.current = [];
+    };
+  }, []);
+
+  const refreshWalletBalances = useCallback(async (w: BrowserWallet) => {
+    try {
+      const assets = await w.getBalance();
+      const map: Record<string, bigint> = {};
+      for (const a of assets) {
+        map[a.unit] = (map[a.unit] ?? 0n) + BigInt(a.quantity);
+      }
+      setWalletBalances(map);
+    } catch {
+      // keep last known wallet balances on transient wallet RPC hiccup
+    }
+  }, []);
+
   const refreshChain = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     if (!provider.instance) {
       setFetchError(provider.error);
       return;
     }
     setLoading(true);
     setFetchError(null);
-    void fetchAdaUsdPrice().then((p) => {
-      if (p) setPriceFeed(p);
-    });
     try {
       const next = await fetchProtocolSnapshot(provider.instance);
-      const fired = evaluateAlerts(
-        alertRulesRef.current,
-        prevSnapshotRef.current,
-        next,
-      );
-      if (fired.length > 0) {
-        setTriggeredAlerts((prev) => [...fired, ...prev]);
-        if (
-          browserAlertsRef.current &&
-          typeof Notification !== "undefined" &&
-          Notification.permission === "granted"
-        ) {
-          for (const item of fired) {
-            new Notification("Latte Preprod Alert", { body: item.message });
-          }
-        }
-      }
-      prevSnapshotRef.current = next;
+      if (seq !== fetchSeqRef.current) return;
       setSnapshot(next);
     } catch (err) {
-      setFetchError(err instanceof Error ? err.message : String(err));
+      if (seq !== fetchSeqRef.current) return;
+      setFetchError(formatError(err, "rpc"));
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   }, [provider]);
-
-  const refreshWalletBalances = useCallback(async (w: BrowserWallet) => {
-    const assets = await w.getBalance();
-    const map: Record<string, bigint> = {};
-    for (const a of assets) {
-      map[a.unit] = (map[a.unit] ?? 0n) + BigInt(a.quantity);
-    }
-    setWalletBalances(map);
-  }, []);
 
   useEffect(() => {
     void refreshChain();
   }, [refreshChain]);
+
+  const handleRefreshAll = useCallback(() => {
+    void refreshChain();
+    if (walletRef.current) void refreshWalletBalances(walletRef.current);
+  }, [refreshChain, refreshWalletBalances]);
 
   const handleUpdateProvider = (next: ProviderSettings) => {
     saveProviderSettings(next);
@@ -164,55 +152,17 @@ export function App() {
 
   const handleTxSubmitted = (entry: SessionTx) => {
     setSessionTxs((prev) => [entry, ...prev]);
-    setTimeout(() => {
-      void refreshChain();
-      if (wallet) void refreshWalletBalances(wallet);
-    }, 8_000);
-  };
-
-  const handleToggleBrowserAlerts = async () => {
-    if (typeof Notification === "undefined") return;
-    if (Notification.permission === "default") {
-      const result = await Notification.requestPermission();
-      setBrowserAlertsEnabled(result === "granted");
-      return;
+    for (const delay of [10_000, 25_000, 45_000]) {
+      const timer = window.setTimeout(() => {
+        void refreshChain();
+        if (walletRef.current) void refreshWalletBalances(walletRef.current);
+      }, delay);
+      timersRef.current.push(timer);
     }
-    if (Notification.permission === "granted") {
-      setBrowserAlertsEnabled((prev) => !prev);
-    }
-  };
-
-  const handleAddAlertRule = (rule: Omit<VaultAlertRule, "id">) => {
-    const nextRule: VaultAlertRule = {
-      ...rule,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    };
-    const updated = [nextRule, ...alertRules];
-    setAlertRules(updated);
-    saveAlertRules(updated);
-    if (snapshot) {
-      const immediate = evaluateAlerts([nextRule], null, snapshot);
-      if (immediate.length > 0) {
-        setTriggeredAlerts((prev) => [...immediate, ...prev]);
-      }
-    }
-  };
-
-  const handleToggleAlertRule = (id: string) => {
-    const updated = alertRules.map((r) =>
-      r.id === id ? { ...r, enabled: !r.enabled } : r,
-    );
-    setAlertRules(updated);
-    saveAlertRules(updated);
-  };
-
-  const handleDeleteAlertRule = (id: string) => {
-    const updated = alertRules.filter((r) => r.id !== id);
-    setAlertRules(updated);
-    saveAlertRules(updated);
   };
 
   const selectedVault = snapshot ? snapshot.vaults[selectedVaultId] : null;
+  const totalProofCount = HISTORICAL_PROOFS.length + sessionTxs.length;
 
   return (
     <div className="page" id="top">
@@ -220,13 +170,10 @@ export function App() {
         view={view}
         paused={snapshot?.settings.paused ?? null}
         syncError={fetchError !== null}
-        perfFeeBps={snapshot?.settings.perfFeeBps ?? null}
-        exitFeeBps={snapshot?.settings.exitFeeBps ?? null}
-        currency={currency}
-        priceFeed={priceFeed}
-        onCurrencyChange={setCurrency}
+        loading={loading}
         providerSettings={providerSettings}
         onUpdateProvider={handleUpdateProvider}
+        onRefresh={handleRefreshAll}
         connectedAddress={walletAddress}
         connectedWalletName={walletName}
         walletAda={wallet ? (walletBalances.lovelace ?? 0n) : null}
@@ -236,16 +183,21 @@ export function App() {
 
       {view === "home" ? (
         <>
-          <Hero snapshot={snapshot} />
+          <Hero
+            snapshot={snapshot}
+            loading={loading}
+            fetchError={fetchError}
+            onRetry={() => void refreshChain()}
+          />
           <Replay />
           <Features />
         </>
       ) : (
         <>
-          {fetchError && (
+          {fetchError && snapshot && (
             <div className="banner banner-error" role="alert">
-              <span>Could not read the vaults from Cardano right now.</span>
-              <button type="button" className="btn btn-sm" onClick={() => void refreshChain()}>
+              <span>Could not refresh vaults: {fetchError}</span>
+              <button type="button" className="btn btn-sm" onClick={handleRefreshAll}>
                 Try again
               </button>
             </div>
@@ -264,6 +216,9 @@ export function App() {
                   settingsUtxo={snapshot.settingsUtxo}
                   wallet={wallet}
                   walletBalances={walletBalances}
+                  loading={loading}
+                  lastSyncedAt={snapshot.fetchedAt}
+                  onRefresh={handleRefreshAll}
                   onConnectWallet={handleConnectWallet}
                   onTxSubmitted={handleTxSubmitted}
                 />
@@ -274,21 +229,16 @@ export function App() {
                   <summary>Vault details</summary>
                   <VaultList
                     vaults={[snapshot.vaults.ada, snapshot.vaults.lp]}
-                    snapshot={snapshot}
-                    currency={currency}
-                    priceFeed={priceFeed}
                     selectedId={selectedVaultId}
                     onSelect={setSelectedVaultId}
                   />
                 </details>
                 <details className="more">
-                  <summary>Advanced: send shares, strategist harvest</summary>
+                  <summary>Advanced: send shares, strategist harvest &amp; fees</summary>
                   <VaultActions
                     vault={selectedVault}
                     provider={provider.instance}
-                    snapshotPaused={snapshot.settings.paused}
                     perfFeeBps={snapshot.settings.perfFeeBps}
-                    exitFeeBps={snapshot.settings.exitFeeBps}
                     treasuryAddress={snapshot.settings.treasury}
                     settingsUtxo={snapshot.settingsUtxo}
                     wallet={wallet}
@@ -298,32 +248,42 @@ export function App() {
                   />
                 </details>
                 <details className="more">
-                  <summary>Analytics and alerts</summary>
+                  <summary>Position &amp; protocol state</summary>
                   <AnalyticsPanel
                     snapshot={snapshot}
                     selectedVault={selectedVault}
-                    currency={currency}
-                    priceFeed={priceFeed}
                     walletBalances={walletBalances}
                     walletConnected={wallet !== null}
-                    alertRules={alertRules}
-                    triggeredAlerts={triggeredAlerts}
-                    browserAlertsEnabled={browserAlertsEnabled}
-                    onToggleBrowserAlerts={handleToggleBrowserAlerts}
-                    onAddAlertRule={handleAddAlertRule}
-                    onToggleAlertRule={handleToggleAlertRule}
-                    onDeleteAlertRule={handleDeleteAlertRule}
                   />
                 </details>
                 <details className="more" id="proof">
-                  <summary>Every transaction on chain</summary>
+                  <summary>Every transaction on chain ({totalProofCount} verified)</summary>
                   <ActivityTable sessionTxs={sessionTxs} />
                 </details>
               </div>
             </>
           ) : (
             <section className="sv-wrap">
-              <div className="sv sv-loading">{loading || !fetchError ? "Loading the vaults…" : "Vaults could not load."}</div>
+              <div className="sv sv-loading">
+                {loading || !fetchError ? (
+                  "Loading the vaults from Cardano Preprod…"
+                ) : (
+                  <div className="sv-err-box" role="alert">
+                    <strong>Vaults could not load</strong>
+                    <p>{fetchError}</p>
+                    <p className="sv-err-tip">
+                      You can retry or switch to Demeter / Blockfrost via the Preprod pill in the header.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-accent"
+                      onClick={() => void refreshChain()}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+              </div>
             </section>
           )}
         </>

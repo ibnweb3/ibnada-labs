@@ -8,16 +8,56 @@ import type { ProtocolSnapshot } from "../lib/provider.js";
 /* Hero: one line, one picture, one button                             */
 /* ------------------------------------------------------------------ */
 
-export function Hero({ snapshot }: { snapshot: ProtocolSnapshot | null }) {
+type HeroProps = {
+  snapshot: ProtocolSnapshot | null;
+  loading: boolean;
+  fetchError: string | null;
+  onRetry: () => void;
+};
+
+export function Hero({ snapshot, loading, fetchError, onRetry }: HeroProps) {
+  const heroRef = useRef<HTMLElement | null>(null);
+  const [offscreen, setOffscreen] = useState(false);
+
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) setOffscreen(!entry.isIntersecting);
+      },
+      { threshold: 0.05 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   const ada = snapshot?.vaults.ada ?? null;
   const rate = ada ? Number(ada.sharePriceScaled) / 1_000_000 : null;
 
   return (
-    <section className="hero3" aria-labelledby="hero-title">
+    <section
+      ref={heroRef}
+      className={`hero3 ${offscreen ? "is-offscreen" : ""}`}
+      aria-labelledby="hero-title"
+    >
       <p className="hero3-live tabular">
-        {ada
-          ? `₳${formatUnits(ada.datum.accountedAssets, 6, 2)} in the vault · 1 lADA = ${formatSharePrice(ada.sharePriceScaled)} ADA`
-          : "Reading preprod…"}
+        {ada ? (
+          <>
+            ₳{formatUnits(ada.datum.accountedAssets, 6, 2)} in the vault · 1 lADA ={" "}
+            {formatSharePrice(ada.sharePriceScaled)} ADA
+            {snapshot?.settings.paused ? " · Deposits paused" : ""}
+          </>
+        ) : fetchError && !loading ? (
+          <>
+            Could not reach Cardano Preprod ·{" "}
+            <button type="button" className="hero3-retry" onClick={onRetry}>
+              Try again
+            </button>
+          </>
+        ) : (
+          "Reading Cardano Preprod…"
+        )}
       </p>
       <div className="hero3-stage">
         <h1 id="hero-title" className="hero3-word">
@@ -28,7 +68,7 @@ export function Hero({ snapshot }: { snapshot: ProtocolSnapshot | null }) {
       <a className="btn btn-accent btn-lg hero3-cta" href="#app">
         Launch Latte ↗
       </a>
-      <p className="hero3-caption">Liquid vaults for ADA and LP tokens on Cardano</p>
+      <p className="hero3-caption">Liquid vaults for ADA and native LP tokens on Cardano Preprod.</p>
     </section>
   );
 }
@@ -76,19 +116,45 @@ function Cup({ rate }: { rate: number | null }) {
 type Step = { label: string; big: string; line: string; tx: string };
 
 const T = PREPROD_DEPLOYMENT.adaTransactions;
+const Z = PREPROD_DEPLOYMENT.composableZap;
 
-// From the recorded preprod lifecycle in deployments/preprod.json.
+// Derived directly from recorded Preprod transactions in deployments/preprod.json.
 const STEPS: Step[] = [
-  { label: "Deposit", big: "20 ADA → 20 lADA", line: "Deposit ADA, get liquid share tokens back.", tx: T.depositTx },
-  { label: "Transfer", big: "10 lADA → Wallet B", line: "Shares move like any Cardano token.", tx: T.transferTx },
-  { label: "Harvest", big: "1 lADA = 1.225 ADA", line: "5 ADA of yield raises every share's value.", tx: T.harvestTx },
-  { label: "Withdraw", big: "10 lADA → 12.22 ADA", line: "Burn shares, take principal plus yield.", tx: T.redeemTx },
-  { label: "Fees", big: "0.53 ADA → treasury", line: "Fees go to a ContractsLibrary Smart Wallet.", tx: T.claimFeesTx },
+  {
+    label: "Deposit",
+    big: "20 ADA → 20 lADA",
+    line: "Deposit ADA and receive liquid share tokens back.",
+    tx: T.depositTx,
+  },
+  {
+    label: "Transfer",
+    big: "10 lADA → Wallet B",
+    line: "Shares move like any standard Cardano native token.",
+    tx: T.transferTx,
+  },
+  {
+    label: "Harvest",
+    big: `1 lADA = ${formatSharePrice(PREPROD_DEPLOYMENT.adaSharePriceAfterHarvestScaled)} ADA`,
+    line: "A +5 ADA strategist test harvest lifts every share's value.",
+    tx: T.harvestTx,
+  },
+  {
+    label: "Withdraw",
+    big: "10 lADA → 12.22 ADA",
+    line: "Burn shares anytime to claim principal plus yield.",
+    tx: T.redeemTx,
+  },
+  {
+    label: "Fees",
+    big: "0.530625 ADA → treasury",
+    line: "Accrued fees sweep to the configured Settings treasury.",
+    tx: T.claimFeesTx,
+  },
   {
     label: "Compose",
     big: "2 vaults · 1 transaction",
-    line: "Other protocols can join the same transaction.",
-    tx: PREPROD_DEPLOYMENT.composableZap.tx,
+    line: `Deposit ${formatUnits(BigInt(Z.adaDepositLovelace), 6)} ADA + ${Z.lpDepositAmount} LP and mint a foreign receipt in one atomic tx.`,
+    tx: Z.tx,
   },
 ];
 
@@ -97,20 +163,24 @@ const STEP_MS = 4000;
 export function Replay() {
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const manualStopRef = useRef(false);
   const ref = useRef<HTMLElement | null>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     const el = ref.current;
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (!el || calm || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(
-      ([e]) => {
-        if (e?.isIntersecting) {
+      ([entry]) => {
+        if (!entry) return;
+        if (entry.isIntersecting && !manualStopRef.current) {
           setPlaying(true);
-          io.disconnect();
+        } else {
+          setPlaying(false);
         }
       },
-      { threshold: 0.4 },
+      { threshold: 0.35 },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -124,22 +194,38 @@ export function Replay() {
 
   const step = STEPS[i]!;
 
+  const selectStep = (nextIndex: number) => {
+    manualStopRef.current = true;
+    setPlaying(false);
+    setI(nextIndex);
+  };
+
   return (
     <section id="replay" ref={ref} className="replay3" aria-labelledby="replay-title">
       <h2 id="replay-title">See it work</h2>
-      <p className="sub">Six real preprod transactions. Tap any step.</p>
+      <p className="sub">Six real Preprod transactions. Select any step.</p>
 
-      <div className="replay3-tabs" role="tablist" aria-label="Steps">
+      <div className="replay3-tabs" role="tablist" aria-label="Vault lifecycle steps">
         {STEPS.map((s, n) => (
           <button
             key={s.label}
+            ref={(el) => {
+              tabRefs.current[n] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={n === i}
+            tabIndex={n === i ? 0 : -1}
             className={`replay3-tab ${n === i ? "is-active" : ""}`}
-            onClick={() => {
-              setI(n);
-              setPlaying(false);
+            onClick={() => selectStep(n)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                e.preventDefault();
+                const dir = e.key === "ArrowRight" ? 1 : -1;
+                const next = (n + dir + STEPS.length) % STEPS.length;
+                selectStep(next);
+                tabRefs.current[next]?.focus();
+              }
             }}
           >
             {s.label}
@@ -153,7 +239,12 @@ export function Replay() {
       <div className="replay3-card" key={i}>
         <strong className="tabular">{step.big}</strong>
         <span>{step.line}</span>
-        <a className="mono" href={cardanoscanTx(step.tx)} target="_blank" rel="noreferrer">
+        <a
+          className="mono"
+          href={cardanoscanTx(step.tx)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
           View transaction {shortHash(step.tx, 6, 4)} ↗
         </a>
       </div>
@@ -172,9 +263,9 @@ const FEATURES: { title: string; body: string; art: ReactNode }[] = [
     art: (
       <svg viewBox="0 0 120 70">
         <rect className="a-line" x="10" y="44" width="100" height="14" rx="4" />
-        <rect className="a-line a-pop a-d1" x="16" y="16" width="24" height="22" rx="4" />
-        <rect className="a-line a-pop a-d2" x="48" y="16" width="24" height="22" rx="4" />
-        <rect className="a-line a-pop a-d3" x="80" y="16" width="24" height="22" rx="4" />
+        <rect className="a-line a-accent" x="16" y="16" width="24" height="22" rx="4" />
+        <rect className="a-line" x="48" y="16" width="24" height="22" rx="4" />
+        <rect className="a-line" x="80" y="16" width="24" height="22" rx="4" />
       </svg>
     ),
   },
@@ -185,8 +276,8 @@ const FEATURES: { title: string; body: string; art: ReactNode }[] = [
       <svg viewBox="0 0 120 70">
         <circle className="a-line" cx="24" cy="35" r="12" />
         <circle className="a-line" cx="96" cy="35" r="12" />
-        <path className="a-line a-dash" d="M38 35h44" />
-        <circle className="a-fill a-travel" cx="38" cy="35" r="4" />
+        <path className="a-line" strokeDasharray="4 4" d="M38 35h44" />
+        <circle className="a-fill" cx="60" cy="35" r="4" />
       </svg>
     ),
   },
@@ -197,7 +288,7 @@ const FEATURES: { title: string; body: string; art: ReactNode }[] = [
       <svg viewBox="0 0 120 70">
         <rect className="a-line" x="14" y="18" width="10" height="34" rx="2" />
         <rect className="a-line" x="30" y="18" width="10" height="34" rx="2" />
-        <path className="a-line a-arrow" d="M58 35h46m-10 -10l10 10l-10 10" />
+        <path className="a-line a-accent" d="M58 35h46m-10 -10l10 10l-10 10" />
       </svg>
     ),
   },
@@ -206,10 +297,10 @@ const FEATURES: { title: string; body: string; art: ReactNode }[] = [
     body: "IOG's Settings and Smart Wallet run fees and treasury.",
     art: (
       <svg viewBox="0 0 120 70">
-        <rect className="a-line" x="40" y="10" width="40" height="22" rx="4" />
-        <path className="a-line a-dash" d="M60 32v10M30 42h60M30 42v8M90 42v8" />
-        <rect className="a-line a-pop a-d2" x="14" y="50" width="32" height="14" rx="3" />
-        <rect className="a-line a-pop a-d3" x="74" y="50" width="32" height="14" rx="3" />
+        <rect className="a-line a-accent" x="40" y="10" width="40" height="22" rx="4" />
+        <path className="a-line" d="M60 32v10M30 42h60M30 42v8M90 42v8" />
+        <rect className="a-line" x="14" y="50" width="32" height="14" rx="3" />
+        <rect className="a-line" x="74" y="50" width="32" height="14" rx="3" />
       </svg>
     ),
   },
@@ -238,15 +329,15 @@ export function Features() {
 export function Footer() {
   return (
     <footer className="footer3">
-      <span>Latte · Cardano preprod · DevX Hackathon 2026</span>
+      <span>Latte · Cardano Preprod · DevX Hackathon 2026</span>
       <nav aria-label="Footer">
-        <a href="https://github.com/ibnweb3/ibnada-labs" target="_blank" rel="noreferrer">
+        <a href="https://github.com/ibnweb3/ibnada-labs" target="_blank" rel="noopener noreferrer">
           GitHub ↗
         </a>
         <a
           href="https://github.com/ibnweb3/ibnada-labs/blob/master/spec/liquid_vault.md"
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
         >
           Spec ↗
         </a>

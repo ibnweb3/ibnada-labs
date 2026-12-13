@@ -116,7 +116,7 @@ export type ProtocolSnapshot = {
 };
 
 const RPC_EMPTY_ERR =
-  "Preprod RPC returned no UTxO data (public Koios may be rate-limiting) — click Retry or switch to Demeter/Blockfrost";
+  "Could not read UTxOs from Preprod RPC (public Koios may be rate-limiting). Try again or switch to Demeter/Blockfrost in the Preprod menu.";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -188,15 +188,24 @@ export async function fetchProtocolSnapshot(
   });
   await sleep(350);
 
-  const smartWalletUtxos = await withRetry(async () => {
-    const utxos = await provider.fetchAddressUTxOs(
-      PREPROD_DEPLOYMENT.smartWalletTreasury.address,
+  let smartWalletUtxos: UTxO[] = [];
+  try {
+    smartWalletUtxos = await withRetry(
+      async () => {
+        const utxos = await provider.fetchAddressUTxOs(
+          PREPROD_DEPLOYMENT.smartWalletTreasury.address,
+        );
+        if (utxos.length === 0) {
+          throw new Error(RPC_EMPTY_ERR);
+        }
+        return utxos;
+      },
+      1,
+      500,
     );
-    if (utxos.length === 0) {
-      throw new Error(RPC_EMPTY_ERR);
-    }
-    return utxos;
-  });
+  } catch {
+    smartWalletUtxos = [];
+  }
   await sleep(350);
 
   const adaVault = await fetchLiveVault(provider, PREPROD_DEPLOYMENT.vaults[0]!);

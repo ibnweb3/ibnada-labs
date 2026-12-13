@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BrowserWallet, deserializeAddress, TxBuilder, type TxWallet } from "@meshsdk/core";
 import {
   ceilBps,
@@ -10,7 +10,7 @@ import {
 } from "ibnada-labs-off-chain";
 
 import { cardanoscanTx, PREPROD_DEPLOYMENT } from "../lib/deployments.js";
-import { formatBps, formatSharePrice, formatUnits, parseUnits } from "../lib/format.js";
+import { formatBps, formatError, formatSharePrice, formatUnits, parseUnits } from "../lib/format.js";
 import type { ChainProvider, LiveVaultState } from "../lib/provider.js";
 import type { SessionTx } from "./VaultActions.js";
 
@@ -27,12 +27,15 @@ type Props = {
   settingsUtxo: LiveVaultState["utxo"];
   wallet: BrowserWallet | null;
   walletBalances: Record<string, bigint>;
+  loading: boolean;
+  lastSyncedAt: number;
+  onRefresh: () => void;
   onConnectWallet: (id: string, name: string) => Promise<void>;
   onTxSubmitted: (entry: SessionTx) => void;
 };
 
 // The one-card deposit / withdraw flow: pick a vault, type an amount,
-// press one button. Everything else lives under "More" on the page.
+// press one button. Everything else lives under the drawers below.
 export function SimpleVault({
   vaults,
   selectedId,
@@ -43,6 +46,9 @@ export function SimpleVault({
   settingsUtxo,
   wallet,
   walletBalances,
+  loading,
+  lastSyncedAt,
+  onRefresh,
   onConnectWallet,
   onTxSubmitted,
 }: Props) {
@@ -53,31 +59,50 @@ export function SimpleVault({
   const [doneTx, setDoneTx] = useState<string | null>(null);
   const [walletChoices, setWalletChoices] = useState<WalletInfo[] | null>(null);
   const inputId = useId();
+  const modeTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    setAmount("");
+    setError(null);
+    setDoneTx(null);
+  }, [selectedId]);
 
   const vault = vaults.find((v) => v.descriptor.id === selectedId) ?? vaults[0]!;
   const d = vault.descriptor;
   const depositing = mode === "deposit";
 
+  const shortUnderlying = d.id === "ada" ? "ADA" : "LP";
   const inSymbol = depositing ? d.underlyingSymbol : d.ticker;
   const outSymbol = depositing ? d.ticker : d.underlyingSymbol;
+  const shortInSymbol = depositing ? shortUnderlying : d.ticker;
+  const shortOutSymbol = depositing ? d.ticker : shortUnderlying;
   const inDecimals = depositing ? d.underlyingDecimals : d.shareDecimals;
   const outDecimals = depositing ? d.shareDecimals : d.underlyingDecimals;
 
   const underlyingKey = d.underlyingPolicy ? d.underlyingPolicy + d.underlyingAsset : "lovelace";
   const balance = depositing ? (walletBalances[underlyingKey] ?? 0n) : (walletBalances[d.shareUnit] ?? 0n);
+  const walletShares = walletBalances[d.shareUnit] ?? 0n;
 
   const parsed = useMemo(() => parseUnits(amount, inDecimals), [amount, inDecimals]);
   const valid = parsed !== null && parsed > 0n;
+  const exceedsSupply = valid && !depositing && parsed > vault.datum.totalShares;
 
   let out = 0n;
   let fee = 0n;
   if (valid && depositing) {
     out = previewDeposit(parsed, vault.datum.accountedAssets, vault.datum.totalShares);
-  } else if (valid && parsed <= vault.datum.totalShares) {
+  } else if (valid && !exceedsSupply) {
     const gross = previewRedeem(parsed, vault.datum.accountedAssets, vault.datum.totalShares);
     fee = ceilBps(gross, exitFeeBps);
     out = gross - fee;
   }
+
+  const posNet = useMemo(() => {
+    if (walletShares <= 0n || vault.datum.totalShares <= 0n) return 0n;
+    const clamped = walletShares > vault.datum.totalShares ? vault.datum.totalShares : walletShares;
+    const gross = previewRedeem(clamped, vault.datum.accountedAssets, vault.datum.totalShares);
+    return gross - ceilBps(gross, exitFeeBps);
+  }, [walletShares, vault.datum.accountedAssets, vault.datum.totalShares, exitFeeBps]);
 
   const script = useMemo(() => {
     const { stakeCredentialHash } = deserializeAddress(d.scriptAddress);
@@ -118,7 +143,7 @@ export function SimpleVault({
       await onConnectWallet(w.id, w.name);
       setWalletChoices(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatError(err, "connect"));
     } finally {
       setBusy(false);
     }
@@ -127,9 +152,23 @@ export function SimpleVault({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wallet) return void connect();
-    if (!valid) return setError(`Enter an amount of ${inSymbol}.`);
-    if (parsed > balance) return setError(`You only have ${formatUnits(balance, inDecimals)} ${inSymbol}.`);
-    if (depositing && paused) return setError("Deposits are paused right now. Withdrawals still work.");
+    if (depositing && paused) {
+      return setError("Deposits are paused right now. Switch to Withdraw anytime.");
+    }
+    if (!valid) return setError(`Enter an amount of ${shortInSymbol}.`);
+    if (parsed > balance) {
+      return setError(`You only have ${formatUnits(balance, inDecimals)} ${shortInSymbol}.`);
+    }
+    if (exceedsSupply) {
+      return setError("Amount exceeds total vault share supply.");
+    }
+    if (out === 0n) {
+      return setError(
+        depositing
+          ? "Amount is too small to mint at least 1 share unit."
+          : "Amount is too small after rounding and exit fee.",
+      );
+    }
 
     setBusy(true);
     setError(null);
@@ -149,42 +188,73 @@ export function SimpleVault({
         txHash: built.txHash,
         action: depositing ? "Deposit" : "Redeem",
         vaultTicker: d.ticker,
-        detail: `${formatUnits(parsed, inDecimals)} ${inSymbol}`,
+        detail: `${formatUnits(parsed, inDecimals)} ${shortInSymbol}`,
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(formatError(err, "tx"));
     } finally {
       setBusy(false);
     }
   };
 
   const setMax = () => {
-    let max = balance;
-    // Leave ADA for the transaction fee and the change output.
-    if (depositing && d.id === "ada") max = balance > 3_000_000n ? balance - 3_000_000n : 0n;
-    setAmount(formatUnits(max, inDecimals, inDecimals).replace(/,/g, ""));
+    setError(null);
+    setDoneTx(null);
+    if (depositing && d.id === "ada") {
+      if (balance <= 3_000_000n) {
+        setError("Keep at least 3 ADA in your wallet for Cardano network fees and min-UTxO change.");
+        return;
+      }
+      setAmount(formatUnits(balance - 3_000_000n, inDecimals, inDecimals).replace(/,/g, ""));
+      return;
+    }
+    setAmount(formatUnits(balance, inDecimals, inDecimals).replace(/,/g, ""));
   };
+
+  const insufficient = wallet !== null && valid && parsed > balance;
+  const tooSmall = valid && !exceedsSupply && out === 0n;
+  const blocked =
+    busy ||
+    (wallet !== null &&
+      (!valid || (depositing && paused) || insufficient || exceedsSupply || tooSmall));
 
   let label: string;
   if (busy) label = wallet ? "Confirm in your wallet…" : "Connecting…";
   else if (!wallet) label = "Connect wallet";
+  else if (depositing && paused) label = "Deposits paused";
   else if (!valid) label = "Enter an amount";
-  else label = depositing ? `Deposit ${d.underlyingSymbol}` : `Withdraw ${d.underlyingSymbol}`;
+  else if (insufficient) label = `Insufficient ${shortInSymbol} balance`;
+  else if (exceedsSupply) label = "Exceeds vault supply";
+  else if (tooSmall) label = "Amount too small";
+  else label = depositing ? `Deposit ${shortInSymbol}` : `Withdraw ${shortUnderlying}`;
 
   return (
     <form className="sv" onSubmit={submit}>
       <div className="sv-modes" role="tablist" aria-label="Deposit or withdraw">
-        {(["deposit", "withdraw"] as const).map((m) => (
+        {(["deposit", "withdraw"] as const).map((m, idx) => (
           <button
             key={m}
+            ref={(el) => {
+              modeTabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={mode === m}
+            tabIndex={mode === m ? 0 : -1}
             className={`sv-mode ${mode === m ? "sv-mode-on" : ""}`}
             onClick={() => {
               setMode(m);
               reset();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                e.preventDefault();
+                const nextMode: Mode = mode === "deposit" ? "withdraw" : "deposit";
+                setMode(nextMode);
+                reset();
+                modeTabRefs.current[nextMode === "deposit" ? 0 : 1]?.focus();
+              }
             }}
           >
             {m === "deposit" ? "Deposit" : "Withdraw"}
@@ -193,34 +263,49 @@ export function SimpleVault({
       </div>
 
       <div className="sv-vaults" role="radiogroup" aria-label="Vault">
-        {vaults.map((v) => (
-          <button
-            key={v.descriptor.id}
-            type="button"
-            role="radio"
-            aria-checked={v.descriptor.id === selectedId}
-            className={`sv-vault ${v.descriptor.id === selectedId ? "sv-vault-on" : ""}`}
-            onClick={() => {
-              onSelect(v.descriptor.id as "ada" | "lp");
-              reset();
-            }}
-          >
-            <span className="sv-vault-name">{v.descriptor.id === "ada" ? "ADA" : "LP token"}</span>
-            <span className="sv-vault-sub tabular">
-              1 {v.descriptor.ticker} = {formatSharePrice(v.sharePriceScaled)}
-            </span>
-          </button>
-        ))}
+        {vaults.map((v) => {
+          const unit = v.descriptor.id === "ada" ? "ADA" : "LP";
+          return (
+            <button
+              key={v.descriptor.id}
+              type="button"
+              role="radio"
+              aria-checked={v.descriptor.id === selectedId}
+              className={`sv-vault ${v.descriptor.id === selectedId ? "sv-vault-on" : ""}`}
+              onClick={() => {
+                onSelect(v.descriptor.id as "ada" | "lp");
+                reset();
+              }}
+            >
+              <span className="sv-vault-name">{v.descriptor.id === "ada" ? "ADA" : "LP token"}</span>
+              <span className="sv-vault-sub tabular">
+                1 {v.descriptor.ticker} = {formatSharePrice(v.sharePriceScaled)} {unit}
+              </span>
+            </button>
+          );
+        })}
       </div>
+
+      {depositing && paused && (
+        <p className="sv-msg sv-msg-err" role="status">
+          Deposits are paused by protocol settings. Switch to Withdraw anytime.
+        </p>
+      )}
 
       <div className="sv-box">
         <div className="sv-box-head">
-          <label htmlFor={inputId}>You {depositing ? "deposit" : "withdraw"}</label>
-          {wallet && (
-            <button type="button" className="sv-max tabular" onClick={setMax}>
-              Balance {formatUnits(balance, inDecimals)} · Max
-            </button>
-          )}
+          <label htmlFor={inputId}>
+            You {depositing ? "deposit" : "withdraw"}
+            {depositing && d.id === "lp" ? " (MIN_ADA_USDC_LP)" : ""}
+          </label>
+          {wallet &&
+            (balance > 0n ? (
+              <button type="button" className="sv-max tabular" onClick={setMax}>
+                Balance {formatUnits(balance, inDecimals)} · Max
+              </button>
+            ) : (
+              <span className="sv-bal tabular">Balance 0 {shortInSymbol}</span>
+            ))}
         </div>
         <div className="sv-row">
           <input
@@ -237,7 +322,9 @@ export function SimpleVault({
               setError(null);
             }}
           />
-          <span className="sv-unit">{inSymbol}</span>
+          <label htmlFor={inputId} className="sv-unit" title={inSymbol}>
+            {shortInSymbol}
+          </label>
         </div>
       </div>
 
@@ -249,17 +336,70 @@ export function SimpleVault({
         </div>
         <div className="sv-row">
           <output className="sv-input sv-out tabular" htmlFor={inputId}>
-            {valid ? formatUnits(out, outDecimals) : "0"}
+            {exceedsSupply ? "—" : valid ? formatUnits(out, outDecimals) : "0"}
           </output>
-          <span className="sv-unit">{outSymbol}</span>
+          <span className="sv-unit" title={outSymbol}>
+            {shortOutSymbol}
+          </span>
         </div>
       </div>
 
-      <p className="sv-note tabular">
-        {depositing
-          ? `1 ${d.ticker} = ${formatSharePrice(vault.sharePriceScaled)} ${d.underlyingSymbol}. It grows as the vault earns.`
-          : `Exit fee ${formatBps(exitFeeBps)}${valid ? ` (${formatUnits(fee, d.underlyingDecimals)} ${d.underlyingSymbol})` : ""}. Withdrawals never pause.`}
-      </p>
+      {exceedsSupply ? (
+        <p className="sv-note sv-note-warn">
+          Amount exceeds total vault share supply ({formatUnits(vault.datum.totalShares, d.shareDecimals)} {d.ticker}).
+        </p>
+      ) : tooSmall ? (
+        <p className="sv-note sv-note-warn">
+          {depositing
+            ? "Amount is too small to mint at least 1 share unit."
+            : "Amount is too small after rounding and exit fee."}
+        </p>
+      ) : (
+        <p className="sv-note tabular">
+          {depositing
+            ? `1 ${d.ticker} = ${formatSharePrice(vault.sharePriceScaled)} ${shortUnderlying}. It grows as the vault earns.`
+            : `Exit fee ${formatBps(exitFeeBps)}${valid ? ` (${formatUnits(fee, d.underlyingDecimals)} ${shortUnderlying})` : ""}. Withdrawals never pause.`}
+        </p>
+      )}
+
+      {wallet && walletShares > 0n && (
+        <p className="sv-pos tabular">
+          Your position: <strong>{formatUnits(walletShares, d.shareDecimals)} {d.ticker}</strong> (≈{" "}
+          {formatUnits(posNet, d.underlyingDecimals)} {shortUnderlying} net)
+        </p>
+      )}
+
+      {wallet && balance === 0n && (
+        <p className="sv-hint">
+          {depositing && d.id === "lp" ? (
+            <>
+              <span className="mono">MIN_ADA_USDC_LP</span> is a Preprod demo LP token. Switch to the{" "}
+              <button
+                type="button"
+                className="sv-foot-btn"
+                onClick={() => onSelect("ada")}
+              >
+                ADA vault
+              </button>{" "}
+              to test with Preprod tADA.
+            </>
+          ) : depositing && d.id === "ada" ? (
+            <>
+              Your Preprod wallet holds 0 ADA. Get free test ADA from the{" "}
+              <a
+                href="https://docs.cardano.org/cardano-testnets/tools/faucet"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Cardano Preprod Faucet ↗
+              </a>
+              .
+            </>
+          ) : (
+            <>You hold 0 {d.ticker}. Switch to Deposit first to mint liquid shares.</>
+          )}
+        </p>
+      )}
 
       {walletChoices && !wallet && (
         <div className="sv-wallets">
@@ -269,6 +409,13 @@ export function SimpleVault({
               {w.name}
             </button>
           ))}
+          <button
+            type="button"
+            className="sv-wallet sv-wallet-cancel"
+            onClick={() => setWalletChoices(null)}
+          >
+            Cancel
+          </button>
         </div>
       )}
 
@@ -279,23 +426,31 @@ export function SimpleVault({
       )}
       {doneTx && (
         <p className="sv-msg sv-msg-ok" role="status">
-          Done.{" "}
-          <a href={cardanoscanTx(doneTx)} target="_blank" rel="noreferrer">
+          Submitted.{" "}
+          <a href={cardanoscanTx(doneTx)} target="_blank" rel="noopener noreferrer">
             View transaction ↗
           </a>{" "}
-          Balances update in about a minute.
+          Balances update after Preprod confirmation.{" "}
+          <button type="button" className="sv-foot-btn" onClick={onRefresh}>
+            Refresh now
+          </button>
         </p>
       )}
 
       <button
         type="submit"
         className="btn btn-accent sv-go"
-        disabled={busy || (wallet !== null && !valid)}
+        disabled={blocked}
       >
         {label}
       </button>
 
-      <p className="sv-foot">Cardano Preprod (testnet). Use a wallet set to Preprod.</p>
+      <p className="sv-foot tabular">
+        Cardano Preprod · Updated {new Date(lastSyncedAt).toLocaleTimeString()} ·{" "}
+        <button type="button" className="sv-foot-btn" onClick={onRefresh} disabled={loading}>
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </p>
     </form>
   );
 }
