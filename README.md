@@ -8,16 +8,16 @@ Team **IbnAdaLabs**: [@IbnWeb3](https://github.com/ibnweb3) (solo builder) · Ca
 
 ---
 
-## Why Latte Exists (AlphaGrowth Core Gap #5)
+## Why Latte Exists
 
-Cardano DeFi still lacks a **unified, composable vault standard** equivalent to Ethereum's **ERC-4626**.
+Cardano DeFi still lacks a **unified, composable vault standard** equivalent to Ethereum's **ERC-4626**. The AlphaGrowth Cardano DeFi audit shared by the hackathon organizers (data cut 13 Aug 2026) lists a unified vault standard among its 8 core gaps, and found no ERC-4626 equivalent among the 274 Cardano projects it inventoried.
 
 - **For depositors:** Staking ADA or farming DEX LP positions leaves users either managing manual harvests or locked inside non-standard scripts whose positions cannot easily move or compose across DeFi.
 - **For protocols:** Every DEX and yield product rolls bespoke custody and accounting contracts, fragmenting liquidity and forcing aggregators or lending markets to write custom adapters for each pool.
 
 **Latte solves this with one parameterized Aiken validator ([`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)):**
 1. **Deposit** ADA or any Cardano native LP token and mint liquid, freely transferable **`SHARE` tokens** (`lADA` / `lLP`).
-2. **Keep staking & earning:** ADA vaults preserve their exact stake credential so native ADA staking continues undisturbed; Strategist harvests compound yield into `accounted_assets`, raising every share token's exchange rate automatically.
+2. **Earn through harvests:** The Strategist harvests yield into `accounted_assets`, raising every share token's exchange rate automatically. An ADA vault address can carry a stake credential, and the validator keeps it unchanged on every spend, so vault ADA can be delegated. On the current preprod deployment that stake key is not registered or delegated yet, so the yield shown below comes from Strategist harvests, not staking rewards.
 3. **Redeem anytime:** Burn `SHARE` tokens to withdraw principal plus compounded yield—even when protocol deposits/harvests are paused.
 
 ---
@@ -52,7 +52,7 @@ All contracts and 17 `liquidVault` lifecycle transactions are confirmed on **Car
 | **`liquid_vault.liquid_vault.spend`** | `31d736298907a5021b2bc84e1dd6ee0ece01f4998da006acec05e061` | Parameterized validator (`on-chain/validators/liquid_vault.ak`) |
 | **`ContractsLibrary` `Settings`** | `691d8819629b2a002f877a9f7941a9584ca67b439f9732726d5c42d5` | [`addr_test1wp53mzqev2dj5qp0saaf772p49vyefnmgw0ewvnjd4wy94gs2neey`](https://preprod.cardanoscan.io/address/addr_test1wp53mzqev2dj5qp0saaf772p49vyefnmgw0ewvnjd4wy94gs2neey) |
 | **`ContractsLibrary` `Smart wallet` Treasury** | `ef2fc53a463998885ad49fbf7db221e4beb884df158b98cc7fb115f1` | [`addr_test1wrhjl3f6gcue3zz66j0m7ldjy8jtawyymu2chxxv07c3tug2elarw`](https://preprod.cardanoscan.io/address/addr_test1wrhjl3f6gcue3zz66j0m7ldjy8jtawyymu2chxxv07c3tug2elarw) |
-| **Staked ADA Vault (`lADA`)** | [`fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1`](https://preprod.cardanoscan.io/tokenPolicy/fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1) | [`addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz`](https://preprod.cardanoscan.io/address/addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz) |
+| **ADA Vault (`lADA`)** | [`fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1`](https://preprod.cardanoscan.io/tokenPolicy/fa95c14b61245ff10faa9cc0d0e9a1022e5bfa1b738b5ceb14a1d4d1) | [`addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz`](https://preprod.cardanoscan.io/address/addr_test1zrafts2tvyj9lug042wvp58f5ypzukl6rdeckh8tzjsaf5gk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs3lxhsz) |
 | **Liquid LP Vault (`lLP` / `MIN_ADA_USDC_LP`)** | [`ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b141719`](https://preprod.cardanoscan.io/tokenPolicy/ddc6b94932ed4d558372f0fea24c37f997113a9ee7fcf44e6b141719) | [`addr_test1zrwudw2fxtk564vrwtc0agjvxluewyf6nmnleazwdv2pwxgk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qsfk73qe`](https://preprod.cardanoscan.io/address/addr_test1zrwudw2fxtk564vrwtc0agjvxluewyf6nmnleazwdv2pwxgk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qsfk73qe) |
 | **Smart Wallet Config `Settings`** | `f8557a97f1ef2370719e9ffab4556b81f275a9b25d9df751dc678e6d` | [`addr_test1wru9275h78hjxur3n60l4dz4dwqlyadfkfwema63m3ncumg9axp7q`](https://preprod.cardanoscan.io/address/addr_test1wru9275h78hjxur3n60l4dz4dwqlyadfkfwema63m3ncumg9axp7q) |
 | **Protocol Treasury Payout Address** | — | [`addr_test1qrr6nrquupm8gqt3ldtuzndcxejx2nt4dec0e6zrjhsxtagk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs8ps0m5`](https://preprod.cardanoscan.io/address/addr_test1qrr6nrquupm8gqt3ldtuzndcxejx2nt4dec0e6zrjhsxtagk4g9clnd3ahkmmrgy8wnjgkatp3wr4qvea73yj4hl22qs8ps0m5) |
@@ -65,7 +65,7 @@ All contracts and 17 `liquidVault` lifecycle transactions are confirmed on **Car
 | **Smart Wallet** | Mint treasury + register `SpendingLimit` & `FeeCap` | [`e1d74f8f…9257`](https://preprod.cardanoscan.io/transaction/e1d74f8f1f2a8e2e884ec85ed2f10df163ac7a3c682814982768a1db8c419257) |
 | **Smart Wallet** | Deposit 5 ADA reserve into Smart Wallet | [`71919ece…71162`](https://preprod.cardanoscan.io/transaction/71919ece9ed4816ccf4246970878e0703cab3196b0697336d67a4122f6e71162) |
 | **Smart Wallet** | Spend 2 ADA authorized by `withdraw-0` policy scripts | [`bb0336fb…a1ec`](https://preprod.cardanoscan.io/transaction/bb0336fb7bc8ad0a5b15886bb83c4eaf8ec84976c523ae599e8230e10682a1ec) |
-| **`lADA` Vault** | `InitVault` at staked script address | [`b12edd5b…9e06`](https://preprod.cardanoscan.io/transaction/b12edd5b793ba13a2f75e44c3c70f4072692e68bfaebd78ee5547a7113bd9e06) |
+| **`lADA` Vault** | `InitVault` at a script address with a stake credential | [`b12edd5b…9e06`](https://preprod.cardanoscan.io/transaction/b12edd5b793ba13a2f75e44c3c70f4072692e68bfaebd78ee5547a7113bd9e06) |
 | **`lADA` Vault** | `Deposit` 20 ADA -> mint liquid `lADA` shares | [`6659e07a…9314`](https://preprod.cardanoscan.io/transaction/6659e07a82746e191aef53f2b5beeaf660450959f5fa4271e1962ead815f9314) |
 | **`lADA` Vault** | Transfer half of `lADA` shares from User 1 to User 2 | [`6a577f4b…1797`](https://preprod.cardanoscan.io/transaction/6a577f4b7927cac91dc207846af7e6412a982b298fbc55ddca71922df1811797) |
 | **`lADA` Vault** | `Harvest` +5 ADA yield (rate `1.000` -> `1.224999` ADA) | [`8be9df01…fc65`](https://preprod.cardanoscan.io/transaction/8be9df011dc49b8b32c02955fc7d1e716d8b2ea1b558480a01f4b8d1fd94fc65) |
@@ -104,7 +104,7 @@ Designed with adversarial audit defense first (`30` unit + attack + composabilit
 | Dimension | SundaeSwap V4 | Latte |
 |---|---|---|
 | **Scope** | DEX-native modular pools + curated managed vaults tied to Sundae's router & scooper flow | **DEX-agnostic, open ERC-4626–style vault layer** usable for any Cardano native asset |
-| **Underlying Support** | Sundae V4 pool reserves & liquidity modules | Native staked ADA (`lADA`), Minswap / Splash / WingRiders LP tokens, **and Sundae V4 LP tokens** |
+| **Underlying Support** | Sundae V4 pool reserves & liquidity modules | ADA (`lADA`), Minswap / Splash / WingRiders LP tokens, **and Sundae V4 LP tokens** |
 | **Governance & Treasury** | Protocol-specific configuration | Built natively on IOG **`ContractsLibrary`** (`Settings` reference UTxO + `Smart wallet` `SpendingLimit` & `FeeCap` treasury) |
 | **Role in Stack** | Competes for DEX-managed yield curation | Neutral vault wrapper that lending markets, treasuries, and wallets integrate once—or wrap on top of Sundae V4 pools |
 
