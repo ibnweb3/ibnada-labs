@@ -7,8 +7,12 @@ _install:
 build: _install
     @npm run --silent build
 
-dev: _install
-    @npm run dev
+# Build, then serve the production bundle on http://localhost:5173.
+# The Vite dev server (`npm run dev`) shows a blank page: Mesh is excluded
+# from pre-bundling, so CommonJS packages it pulls in (lodash, bech32)
+# reach the browser unconverted. The production build converts them.
+dev: build
+    @npx vite preview --port 5173 --strictPort
 
 clean:
     @rm -rf node_modules dist
