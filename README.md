@@ -16,7 +16,7 @@ Cardano DeFi still lacks a **unified, composable vault standard** equivalent to 
 - **For protocols:** Every DEX and yield product rolls bespoke custody and accounting contracts, fragmenting liquidity and forcing aggregators or lending markets to write custom adapters for each pool.
 
 **Latte solves this with one parameterized Aiken validator ([`liquid_vault.ak`](on-chain/validators/liquid_vault.ak)):**
-1. **Deposit** ADA or any Cardano native LP token and mint liquid, freely transferable **`SHARE` tokens** (`lADA` / `lLP`).
+1. **Deposit** ADA or any Cardano native token (such as DEX LP tokens; tested on Preprod with a demo LP token) and mint liquid, freely transferable **`SHARE` tokens** (`lADA` / `lLP`).
 2. **Earn through harvests:** The Strategist harvests yield into `accounted_assets`, raising every share token's exchange rate automatically. An ADA vault address can carry a stake credential, and the validator keeps it unchanged on every spend, so vault ADA can be delegated. On the current preprod deployment that stake key is not registered or delegated yet, so the yield shown below comes from Strategist harvests, not staking rewards.
 3. **Redeem anytime:** Burn `SHARE` tokens to withdraw principal plus compounded yield—even when protocol deposits/harvests are paused.
 
@@ -68,13 +68,13 @@ All contracts and 17 `liquidVault` lifecycle transactions are confirmed on **Car
 | **`lADA` Vault** | `InitVault` at a script address with a stake credential | [`b12edd5b…9e06`](https://preprod.cardanoscan.io/transaction/b12edd5b793ba13a2f75e44c3c70f4072692e68bfaebd78ee5547a7113bd9e06) |
 | **`lADA` Vault** | `Deposit` 20 ADA -> mint liquid `lADA` shares | [`6659e07a…9314`](https://preprod.cardanoscan.io/transaction/6659e07a82746e191aef53f2b5beeaf660450959f5fa4271e1962ead815f9314) |
 | **`lADA` Vault** | Transfer half of `lADA` shares from User 1 to User 2 | [`6a577f4b…1797`](https://preprod.cardanoscan.io/transaction/6a577f4b7927cac91dc207846af7e6412a982b298fbc55ddca71922df1811797) |
-| **`lADA` Vault** | `Harvest` +5 ADA yield (rate `1.000` -> `1.224999` ADA) | [`8be9df01…fc65`](https://preprod.cardanoscan.io/transaction/8be9df011dc49b8b32c02955fc7d1e716d8b2ea1b558480a01f4b8d1fd94fc65) |
+| **`lADA` Vault** | `Harvest` +5 ADA test harvest paid by strategist (share price `1.000` -> `1.224999` ADA) | [`8be9df01…fc65`](https://preprod.cardanoscan.io/transaction/8be9df011dc49b8b32c02955fc7d1e716d8b2ea1b558480a01f4b8d1fd94fc65) |
 | **`lADA` Vault** | User 2 `Redeem` transferred `lADA` (gets principal + yield) | [`5c132065…748f`](https://preprod.cardanoscan.io/transaction/5c1320652d90f62011f9c73583cefd70794b58e9b8fd4855b173bb7146c2748f) |
 | **`lADA` Vault** | `ClaimFees` (`0.530625` ADA) with `InlineDatum(own_ref)` | [`ace2e984…d2db`](https://preprod.cardanoscan.io/transaction/ace2e9844dbaa2caf7d85fd6de5a7b83738ba35b745f1b63796668522058d2db) |
 | **`lLP` Vault** | Mint demo `MIN_ADA_USDC_LP` underlying tokens | [`1eb859c2…bfdc`](https://preprod.cardanoscan.io/transaction/1eb859c2f0997c7d8143a466a13cb08c8cab54f68d6adad877cc6d09f9fdbfdc) |
 | **`lLP` Vault** | `InitVault` for `MIN_ADA_USDC_LP` | [`a0461f42…3bd8`](https://preprod.cardanoscan.io/transaction/a0461f4263bfcfffec0c360a2ac5a9f478bd295384d78c7399e41812bb4d3bd8) |
 | **`lLP` Vault** | `Deposit` `1,000` LP -> mint liquid `lLP` shares | [`2660692f…d441`](https://preprod.cardanoscan.io/transaction/2660692f3c3e3a5238673c84ac17f886cc7d08d1dc897b69960837a33a5fd441) |
-| **`lLP` Vault** | `Harvest` +100 LP yield (rate `1.000` -> `1.089910` LP) | [`d6c74c0f…ff4`](https://preprod.cardanoscan.io/transaction/d6c74c0f11d0c2879c4a2e5323663a8a09a5e66360f4512abd768aa0e1c03ff4) |
+| **`lLP` Vault** | `Harvest` +100 LP test harvest paid by strategist (share price `1.000` -> `1.089910` LP) | [`d6c74c0f…ff4`](https://preprod.cardanoscan.io/transaction/d6c74c0f11d0c2879c4a2e5323663a8a09a5e66360f4512abd768aa0e1c03ff4) |
 | **`lLP` Vault** | User 1 `Redeem` half of `lLP` shares | [`a59cbcf8…9630`](https://preprod.cardanoscan.io/transaction/a59cbcf87defa63907c9050db1a94cf845e254faa72103bffb88c80605589630) |
 | **`lLP` Vault** | `ClaimFees` (`12` LP) with `InlineDatum(own_ref)` | [`6b9951e1…01b4`](https://preprod.cardanoscan.io/transaction/6b9951e1369efc1f45625cd6d3608fd165aadb686fd49a82444dfb361bac01b4) |
 | **Composability** | **Atomic Zap**: Deposit `lADA` + `lLP` + foreign receipt mint in 1 tx | [`6cd11114…cbb1`](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1) |
@@ -105,9 +105,9 @@ Designed with adversarial audit defense first (`30` unit + attack + composabilit
 |---|---|---|
 | **Scope** | DEX-native modular pools + curated managed vaults tied to Sundae's router & scooper flow | **DEX-agnostic, open ERC-4626–style vault layer** usable for any Cardano native asset |
 | **Execution & Composability** | Two-step routing & optional scooper/batcher order execution | **Direct permissionless eUTxO** — any aggregator, lending market, or `Smart wallet` can spend the vault, mint/burn shares, and run another validator in **one atomic tx** (proven live in [`6cd11114…cbb1`](https://preprod.cardanoscan.io/transaction/6cd111140869382e08ba5965a1464712bcba4b624b8421cb4b42ac9b7eaccbb1)) |
-| **Underlying Support** | Sundae V4 pool reserves & liquidity modules | ADA (`lADA`), Minswap / Splash / WingRiders LP tokens, **and Sundae V4 LP tokens** |
+| **Underlying Support** | Sundae V4 pool reserves & liquidity modules | ADA (`lADA`) or **any Cardano native token** (such as DEX LP tokens; tested on Preprod with a demo LP token) |
 | **Governance & Treasury** | Protocol-specific configuration | Built natively on IOG **`ContractsLibrary`** (`Settings` reference UTxO + `Smart wallet` `SpendingLimit` & `FeeCap` treasury) |
-| **Role in Stack** | Competes for DEX-managed yield curation | Neutral vault wrapper that lending markets, treasuries, and wallets integrate once—or wrap on top of Sundae V4 pools |
+| **Role in Stack** | Competes for DEX-managed yield curation | Neutral vault wrapper that lending markets, treasuries, and wallets integrate once—able to wrap any native DEX LP token (including Sundae V4 LP) |
 
 *Why direct eUTxO matters (and how we handle concurrency):* Mandatory off-chain batcher/scooper queues prevent single-transaction DeFi chaining. Because `liquid_vault` keeps inputs, outputs, and foreign mints open, aggregators get true 1-tx atomic execution at the base layer—while Cardano mempool tx-chaining and optional off-chain batching can sit on top for high-throughput retail traffic without locking out integrators.
 
