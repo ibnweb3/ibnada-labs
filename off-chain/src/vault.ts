@@ -31,7 +31,7 @@ import {
   LANGUAGE_VERSION,
   type SeedUtxo,
   type SettingsRef,
-} from "./contract.js";
+} from "./shared.js";
 import { BPS_DENOM } from "./vault-settings.js";
 
 // Browser-safe off-chain bindings for Latte's ERC-4626-style Liquid Vault.

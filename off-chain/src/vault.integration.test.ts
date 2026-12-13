@@ -17,7 +17,7 @@ import {
 import { type Credential, type WalletConfig } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
-import { findSettingsUtxo, hasBundledBlueprint } from "./contract.js";
+import { findSettingsUtxo, hasBundledBlueprint } from "./shared.js";
 import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 import {
   deriveTreasuryWallet,

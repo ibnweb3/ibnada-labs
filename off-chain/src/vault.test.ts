@@ -2,7 +2,7 @@ import { mConStr0, serializeData, stringToHex, type UTxO } from "@meshsdk/core";
 import { settingsDatumToData, type Credential } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
-import { hasBundledBlueprint } from "./contract.js";
+import { hasBundledBlueprint } from "./shared.js";
 import {
   deriveTreasuryWallet,
   walletConfigSettingsRefFor,

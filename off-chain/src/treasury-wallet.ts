@@ -25,8 +25,7 @@ import {
   walletSpendParts,
 } from "@contracts-library/meshjs";
 
-import type { SeedUtxo, SettingsRef } from "./contract.js";
-import type { SettingsDeployment, SettingsInput } from "./settings.js";
+import type { SeedUtxo, SettingsDeployment, SettingsInput, SettingsRef } from "./shared.js";
 
 // Browser-safe ContractsLibrary Smart Wallet wiring for Latte's policy-bounded
 // protocol treasury (M-of-N signers + lovelace spending limit + fee cap).

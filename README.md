@@ -94,8 +94,8 @@ Designed with adversarial audit defense first (`30` unit + attack + composabilit
 - **No stake hijacking or script smuggling:** Continuing vault outputs must match `own_input.output.address` (keeping stake credentials intact), hold `0` `SHARE` tokens, and carry `reference_script == None`.
 
 **Verified test coverage:**
-- **On-chain (`just test-on-chain`):** **37 checks passed, 0 errors, 0 warnings** (`30` in `liquid_vault` + `7` in `giftcard`).
-- **Off-chain (`just test-off-chain`):** **20 unit tests passed** (`vault.test.ts`, `settings.test.ts`, `contract.test.ts`). Devnet integration suites (`vault.integration.test.ts`, `contract.integration.test.ts`) automatically execute against Yaci DevKit when `INDEXER_URL` is active and skip cleanly when offline on Windows.
+- **On-chain (`just test-on-chain`):** **30 checks passed, 0 errors, 0 warnings** (`30` unit, adversarial, and same-tx composability tests in `liquid_vault.ak`).
+- **Off-chain (`just test-off-chain`):** **11 unit tests passed** (`vault.test.ts`). The Yaci DevKit E2E integration suite (`vault.integration.test.ts`) automatically executes when `INDEXER_URL` is active and skips cleanly when offline on Windows.
 
 ---
 
@@ -142,8 +142,8 @@ Opens the Vite React + MeshJS dashboard connected directly to Cardano Preprod vi
 
 ```bash
 just build             # Compile Aiken validators + bundle blueprint into off-chain MeshJS SDK
-just test-on-chain     # Run all 37 Aiken unit, adversarial, and composability checks
-just test-off-chain    # Run all 20 MeshJS TypeScript SDK unit tests
+just test-on-chain     # Run all 30 Aiken unit, adversarial, and composability checks
+just test-off-chain    # Run all 11 MeshJS TypeScript SDK unit tests
 just build-frontend    # Typecheck and build the production Vite bundle
 just test-integration  # Run Yaci DevKit E2E integration tests (Docker + Linux/macOS/WSL)
 ```
@@ -171,7 +171,7 @@ ibnada-labs/
 ├── deployments/preprod.json  # Live Preprod addresses, policy IDs, and all verified tx hashes
 ├── docs/PITCH.pdf            # 8-slide hackathon pitch deck
 ├── spec/liquid_vault.md      # Protocol math, lifecycle, and security specification
-├── on-chain/                 # Aiken validators (liquid_vault.ak, vault_settings.ak, giftcard.ak)
+├── on-chain/                 # Aiken validators (liquid_vault.ak, vault_settings.ak)
 ├── off-chain/                # TypeScript + MeshJS + @contracts-library/meshjs SDK & CLI
 ├── devnet/                   # Yaci DevKit local devnet runner
 └── frontend/                 # Vite + React 19 consumer DeFi web app

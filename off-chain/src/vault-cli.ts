@@ -18,11 +18,11 @@ import {
   type WalletConfig,
 } from "@contracts-library/meshjs";
 
-import { findSettingsUtxo, hasBundledBlueprint } from "./contract.js";
+import { findSettingsUtxo, hasBundledBlueprint } from "./shared.js";
 import {
   type ChainProvider,
   createProvider,
-  type GiftCardEnv,
+  type LatteEnv,
   loadEnv,
   resolveNetwork,
   topupOnDevnet,
@@ -66,7 +66,7 @@ const LP_ASSET_NAME = "MIN_ADA_USDC_LP";
 const LP_ASSET_NAME_HEX = stringToHex(LP_ASSET_NAME);
 
 type Accounts = {
-  env: GiftCardEnv;
+  env: LatteEnv;
   provider: ChainProvider;
   network: NetworkInput;
   operator: MeshWallet;

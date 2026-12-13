@@ -25,13 +25,14 @@ import {
   settingsTypedScript,
 } from "@contracts-library/meshjs";
 
-import { findSettingsUtxo, type SettingsRef } from "./contract.js";
 import {
   chainTime,
+  findSettingsUtxo,
   PROPOSE_TTL_MS,
   type SettingsDeployment,
   type SettingsInput,
-} from "./settings.js";
+  type SettingsRef,
+} from "./shared.js";
 
 // Browser-safe off-chain bindings for Latte's Liquid Vault protocol settings,
 // stored in a contracts-library `settings_typed` UTxO (`VaultProtocolSettings`).
