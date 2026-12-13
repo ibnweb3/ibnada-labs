@@ -186,13 +186,13 @@ function keyCredential(address: string): Credential {
         params: baseParams,
         applyDelay: 0,
       });
-      await signAndSubmit(provider, settingsLaunch.built);
       const settingsClient = new VaultProtocolSettingsClient({
         provider,
         network,
         wallet: op.wallet,
         deployment: settingsLaunch.deployment,
       });
+      await signAndSubmit(provider, settingsLaunch.built, settingsClient.ref.address);
       let settingsUtxo = await findSettingsUtxo(provider, settingsClient.ref);
       expect(settingsUtxo).toBeDefined();
 

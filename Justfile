@@ -29,11 +29,11 @@ test-off-chain:
     @just -f off-chain/Justfile test
 
 # --- Frontend (Vite + React) ---
-build-frontend:
+build-frontend: build
     @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
     @just -f frontend/Justfile build
 
-frontend:
+frontend: build
     @echo '{{BOLD + CYAN}}▶ frontend · starting · Preprod UI{{NORMAL}}'
     @just -f frontend/Justfile dev
 

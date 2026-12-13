@@ -1,12 +1,9 @@
-# On-chain component (Aiken + contracts-library, beta)
+# On-chain component (Aiken + contracts-library) — Latte Liquid Vault
 # Part of ibnada-labs
 #
-# The Settings validator the gift card reads is not built here: it ships
-# precompiled in @contracts-library/meshjs. Deploy and update it from the
-# off-chain component (from the project root):
-#   just -f off-chain/Justfile settings-init
-#   just -f off-chain/Justfile pause
-#   just -f off-chain/Justfile unpause
+# Protocol Settings & Smart Wallet validators ship precompiled in
+# @contracts-library/meshjs and compose with liquid_vault.ak via reference inputs
+# and withdraw-0 authorization scripts.
 
 build:
     @aiken build
